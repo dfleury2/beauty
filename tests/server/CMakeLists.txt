@@ -4,6 +4,7 @@ add_test_executable(
         test_long_transaction.cpp
         test_reset_client.cpp
         test_server.cpp
+        test_websocket_session_reset.cpp
     INCLUDES
         ../include
     LIBRARIES

@@ -38,8 +38,19 @@ public:
 
     void run(const beauty::request& req)
     {
-        _ws_context.remote_endpoint = _websocket.next_layer().socket().remote_endpoint();
-        _ws_context.local_endpoint = _websocket.next_layer().socket().local_endpoint();
+        // The peer may have reset the connection before the WebSocket
+        // handshake starts. Do not let endpoint lookup throw through
+        // io_context::run().
+        boost::system::error_code ec;
+        auto& socket = _websocket.next_layer().socket();
+        _ws_context.remote_endpoint = socket.remote_endpoint(ec);
+        if (ec) {
+            return fail(ec, "remote_endpoint");
+        }
+        _ws_context.local_endpoint = socket.local_endpoint(ec);
+        if (ec) {
+            return fail(ec, "local_endpoint");
+        }
         _ws_context.target = std::string{req.target()};
         _ws_context.route_path = _route.path();
         _ws_context.attributes = req.get_attributes();
