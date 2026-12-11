@@ -37,7 +37,7 @@ private:
             response.body_limit(1024 * 1024 * 1024); // 1Go
         }
         asio::steady_timer      timer;
-        bool                    too_late{false};
+        std::atomic_bool        too_late{false}; // Request completed, by response or failure
 
         beauty::url             url;
         beauty::request         request;
@@ -385,15 +385,16 @@ public:
 
         req_ctx->timer.cancel(); // will call on_timer with operator_cancelled
 
-        if (req_ctx->cb) {
-            if (!req_ctx->too_late) {
+        // Complete the request only once: the timeout may have completed it on another thread
+        if (!req_ctx->too_late.exchange(true)) {
+            if (req_ctx->cb) {
                 _response = req_ctx->response.release();
                 req_ctx->cb(ec, std::move(_response));
                 req_ctx->cb = nullptr;
             }
-        }
-        else {
-            _response = req_ctx->response.release();
+            else {
+                _response = req_ctx->response.release();
+            }
         }
 
         do_write();
@@ -433,12 +434,15 @@ private:
 
 private:
     void fail(request_context& req_ctx, boost::system::error_code ec, const char* msg /* not used */) {
+        // Complete the request only once: the response may have completed it on another thread
+        if (req_ctx.too_late.exchange(true)) {
+            return;
+        }
+
         if (req_ctx.cb) {
             //std::cout << "session_client:" << __LINE__ << " : !!! FAILED !!! " << ec << " with " << msg << std::endl;
-            if (!req_ctx.too_late) {
-                req_ctx.cb(ec, {});
-                req_ctx.cb = nullptr;
-            }
+            req_ctx.cb(ec, {});
+            req_ctx.cb = nullptr;
         } else {
             throw boost::system::system_error(ec);
         }

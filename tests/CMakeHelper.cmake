@@ -9,6 +9,7 @@ function(add_test_executable)
 
     add_executable(${TARGET_NAME} ${ARG_SOURCES})
 
+
     add_test(NAME "${ARG_TEST_NAME}.t" COMMAND ${TARGET_NAME})
 
     add_dependencies(tests ${TARGET_NAME})

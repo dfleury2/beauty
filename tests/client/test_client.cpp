@@ -4,7 +4,9 @@
 #include <beauty/server.hpp>
 #include <beauty/client.hpp>
 
+#include <atomic>
 #include <chrono>
+#include <thread>
 
 using namespace std::chrono_literals;
 
@@ -182,6 +184,62 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous Timeout ")
         std::this_thread::sleep_for(200ms);
         CHECK(called);
     }
+}
+
+// --------------------------------------------------------------------------
+// Issue #67: with several I/O threads, the timeout path (on_timer -> fail) and the response
+// path (on_read) can both run the callback of the same request at the same time.
+// The timeout callback is made slow on purpose, so the response arrives while it is running.
+TEST_CASE("Get Asynchronous Timeout callback called only once with several threads")
+{
+    constexpr int application_threads = 4;
+    constexpr auto timeout = 50ms;
+    constexpr auto server_delay = 100ms;
+    constexpr auto timeout_callback_duration = 300ms;
+    constexpr auto wait_all_completions = 600ms;
+
+    // Dedicated application, so the timer and the response can complete on distinct threads
+    beauty::application app;
+    beauty::server server(app);
+    server.concurrency(application_threads);
+
+    // Route answering after the client timeout, but before the timeout callback returns
+    server.get("/slow", [server_delay](const beauty::request& req, beauty::response& res) {
+        std::this_thread::sleep_for(server_delay);
+        res.set(beauty::content_type::text_plain);
+        res.body() = "SLOW";
+    });
+    server.listen();
+    const int port = server.port();
+
+    std::atomic<int> callback_calls{0};
+    std::atomic<int> callbacks_running{0};
+    std::atomic<bool> concurrent_calls{false};
+
+    // Count the completions and detect two of them running at the same time
+    auto callback = [&, timeout_callback_duration](boost::system::error_code ec,
+                                                   beauty::response&& response) {
+        ++callback_calls;
+        if (++callbacks_running > 1) {
+            concurrent_calls = true;
+        }
+
+        if (ec) {
+            std::this_thread::sleep_for(timeout_callback_duration);
+        }
+
+        --callbacks_running;
+    };
+
+    beauty::client client(app);
+    client.get_before(timeout, "http://127.0.0.1:" + std::to_string(port) + "/slow", callback);
+
+    std::this_thread::sleep_for(wait_all_completions);
+
+    CHECK_FALSE(concurrent_calls.load());
+    CHECK_EQ(callback_calls.load(), 1);
+
+    server.stop();
 }
 
 // --------------------------------------------------------------------------
