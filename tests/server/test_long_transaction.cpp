@@ -6,7 +6,7 @@
 // -----------------------------------------------------------------------------
 TEST_CASE("Slow and Fast queries")
 {
-    std::string url = "http://0.0.0.0:22333";
+    std::string url = "http://127.0.0.1:22333";
 
     uint16_t port = 22333;
     std::string ip = "0.0.0.0";

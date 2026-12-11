@@ -9,3 +9,8 @@ add_test_executable(
     LIBRARIES
         beauty::beauty
 )
+
+# timeBeginPeriod, to get the same timer resolution as on Linux
+if(WIN32)
+    target_link_libraries(tst_timer PRIVATE winmm)
+endif()

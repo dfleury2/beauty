@@ -1,11 +1,21 @@
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
 #include <beauty/timer.hpp>
 
 #include <vector>
 
+#include "timer_resolution.hpp"
+
 using namespace std::chrono_literals;
+
+// --------------------------------------------------------------------------
+int main(int argc, char** argv)
+{
+    const beauty::test::fine_timer_resolution timer_resolution;
+
+    return doctest::Context(argc, argv).run();
+}
 
 // --------------------------------------------------------------------------
 namespace std {

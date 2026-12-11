@@ -94,20 +94,7 @@ public:
     {}
 #endif
 
-    ~session_client() {
-        // Gracefully close the socket
-        boost::system::error_code ec;
-        if constexpr(SSL) {
-#if BEAUTY_ENABLE_OPENSSL
-            _stream.shutdown(ec);
-            _stream.lowest_layer().close();
-#endif
-        }
-        else {
-            _socket.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
-            _socket.close();
-        }
-    }
+    ~session_client() { close_connection(); }
 
     void run(beauty::request&& req, const beauty::url& url, const beauty::duration& d)
     {
@@ -385,6 +372,9 @@ public:
 
         req_ctx->timer.cancel(); // will call on_timer with operator_cancelled
 
+        // The server closes the connection after this response (Connection: close)
+        const bool connection_closed = !req_ctx->response.keep_alive();
+
         // Complete the request only once: the timeout may have completed it on another thread
         if (!req_ctx->too_late.exchange(true)) {
             if (req_ctx->cb) {
@@ -395,6 +385,16 @@ public:
             else {
                 _response = req_ctx->response.release();
             }
+        }
+
+        // Do not reuse a connection closed by the server: the next request reconnects
+        if (connection_closed) {
+            close_connection();
+
+            if (!_requests.empty()) {
+                do_resolve();
+            }
+            return;
         }
 
         do_write();
@@ -433,6 +433,21 @@ private:
     std::atomic_bool        _pending_request{false};
 
 private:
+    void close_connection() {
+        // Gracefully close the socket
+        boost::system::error_code ec;
+        if constexpr(SSL) {
+#if BEAUTY_ENABLE_OPENSSL
+            _stream.shutdown(ec);
+            _stream.lowest_layer().close(ec);
+#endif
+        }
+        else {
+            _socket.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
+            _socket.close(ec);
+        }
+    }
+
     void fail(request_context& req_ctx, boost::system::error_code ec, const char* msg /* not used */) {
         // Complete the request only once: the response may have completed it on another thread
         if (req_ctx.too_late.exchange(true)) {

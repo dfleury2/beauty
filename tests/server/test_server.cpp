@@ -1,10 +1,20 @@
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
 #include <beauty/server.hpp>
 #include <beauty/version.hpp>
 
 #include <thread>
+
+#include "timer_resolution.hpp"
+
+// --------------------------------------------------------------------------
+int main(int argc, char** argv)
+{
+    const beauty::test::fine_timer_resolution timer_resolution;
+
+    return doctest::Context(argc, argv).run();
+}
 
 // --------------------------------------------------------------------------
 TEST_CASE("Start and stop")

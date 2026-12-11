@@ -65,20 +65,27 @@ TEST_CASE("Asynchronous post")
 TEST_CASE("External context")
 {
     boost::asio::io_context ioc;
-    beauty::application app(ioc);
-
-    std::thread([&ioc] { ioc.run(); }).detach();
-
-    app.start();
-
+    std::thread ioc_runner;
     int was_called = 0;
-    auto f = [&was_called]() { ++was_called; };
 
-    app.post(f);
+    {
+        beauty::application app(ioc);
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        ioc_runner = std::thread([&ioc] { ioc.run(); });
 
-    app.stop();
+        app.start();
+
+        auto f = [&was_called]() { ++was_called; };
+
+        app.post(f);
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+        app.stop();
+    }
+
+    // The application releases its work guard: ioc.run() returns, before ioc is destroyed
+    ioc_runner.join();
 
     CHECK_EQ(was_called, 1);
 }
