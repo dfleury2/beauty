@@ -10,6 +10,7 @@
 #endif
 
 #include <vector>
+#include <mutex>
 #include <thread>
 #include <optional>
 #include <atomic>
@@ -79,6 +80,8 @@ public:
 
     std::vector<std::shared_ptr<timer>> timers;
         // Need for cancellation, to be improved...
+    std::mutex timers_mutex;
+        // Protects timers: they can be started from any thread
 
 private:
     asio::io_context            _ioc;

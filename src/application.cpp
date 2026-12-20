@@ -56,6 +56,9 @@ application::application(asio::io_context& ioc, certificates&& c) :
 application::~application()
 {
     stop(false);
+
+    // The remaining timers use the io_context, they must be destroyed before it
+    timers.clear();
 }
 
 // --------------------------------------------------------------------------
@@ -108,10 +111,17 @@ application::stop(bool reset)
     _state = State::stopped;
 
     if (reset) {
-        for(auto&& t : timers) {
-            t->stop();
+        // Take the timers out of the list, the I/O threads can still register new ones
+        std::vector<std::shared_ptr<timer>> stopped_timers;
+        {
+            const std::lock_guard lock(timers_mutex);
+            stopped_timers.swap(timers);
         }
-        timers.clear();
+
+        // Cancel them without holding the lock
+        for (const auto& stopped_timer : stopped_timers) {
+            stopped_timer->stop();
+        }
     }
 
     ioc().stop();

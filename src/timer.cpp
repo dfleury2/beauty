@@ -1,5 +1,7 @@
 #include <beauty/timer.hpp>
 
+#include <mutex>
+
 namespace beauty
 {
 // --------------------------------------------------------------------------
@@ -30,6 +32,8 @@ timer::check_application()
 void
 timer::register_timer()
 {
+    const std::lock_guard lock(_app.timers_mutex);
+
     bool found = false;
     for (auto& t : _app.timers) {
         if (t.get() == this) {

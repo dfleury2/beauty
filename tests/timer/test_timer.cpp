@@ -3,6 +3,10 @@
 
 #include <beauty/timer.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <thread>
 #include <vector>
 
 #include "timer_resolution.hpp"
@@ -186,6 +190,40 @@ TEST_CASE("Stopped timers")
 
     // The timer is only present once in the app timers
     CHECK_EQ(beauty::application::Instance().timers.size(), 1);
+
+    beauty::stop();
+}
+
+// --------------------------------------------------------------------------
+// Issue #68: timers started from several I/O threads are all registered in application::timers
+TEST_CASE("Timers started concurrently")
+{
+    constexpr int thread_count = 4;
+    constexpr std::size_t timer_count = 4000;
+    constexpr auto timeout = 30s;
+
+    beauty::start(thread_count);
+
+    // Shared with the callbacks: some may outlive this test if it fails on timeout
+    auto fired_count = std::make_shared<std::atomic<std::size_t>>(0);
+
+    // Start each timer from one of the I/O threads
+    for (std::size_t i = 0; i < timer_count; ++i) {
+        beauty::post([fired_count] {
+            beauty::after(1ms, [fired_count] { ++*fired_count; });
+        });
+    }
+
+    // Wait for all the timers to fire
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (*fired_count < timer_count && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(10ms);
+    }
+
+    CHECK_EQ(fired_count->load(), timer_count);
+
+    // No registration has been lost
+    CHECK_EQ(beauty::application::Instance().timers.size(), timer_count);
 
     beauty::stop();
 }
