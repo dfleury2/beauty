@@ -64,6 +64,10 @@ private:
             req_ctx->request.set(beast::http::field::user_agent, BEAUTY_PROJECT_VERSION);
             req_ctx->request.prepare_payload();
 
+            // The size of the body may be announced, but it is never sent
+            const bool is_head = req_ctx->request.method() == beast::http::verb::head;
+            req_ctx->response.skip(is_head);
+
             if (cb) {
                 req_ctx->cb = std::move(*cb);
             }

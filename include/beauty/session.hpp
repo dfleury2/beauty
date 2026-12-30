@@ -236,6 +236,11 @@ public:
         //std::cout << "session: do write" << std::endl;
         response->prepare_payload();
 
+        // Only the header is sent for a HEAD request, with the size of the missing body
+        if (_request.method() == beast::http::verb::head) {
+            response->body().clear();
+        }
+
         _response_serializer.emplace(*response);
         _response_serializer->limit(write_size_limit);
         do_write_some(response);
