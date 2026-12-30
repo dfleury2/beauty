@@ -239,7 +239,7 @@ server::enable_swagger(const char* swagger_entrypoint)
             }
         };
 
-        auto to_lower = [](std::string s) { for(auto& c : s) c = std::tolower(c); return s; };
+        auto to_lower = [](std::string s) { for(auto& c : s) c = static_cast<char>(std::tolower(c)); return s; };
 
         boost::json::object paths;
         for (const auto&[verb, routes] : _router) {

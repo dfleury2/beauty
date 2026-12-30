@@ -24,8 +24,8 @@ int main()
 
             auto id = req.a("id").as_string();
             if (id.empty()) {
-                for (const auto& [id, _] : storage) {
-                    res.body() += id + "\n";
+                for (const auto& [stored_id, _] : storage) {
+                    res.body() += stored_id + "\n";
                 }
             }
             else {

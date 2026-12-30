@@ -52,6 +52,8 @@ foreach(source ${SOURCES})
         BOOST_COROUTINES_NO_DEPRECATION_WARNING=1
         )
 
+    target_compile_options(${targetname} PRIVATE ${BEAUTY_WARNINGS})
+
     target_link_libraries(${targetname} beauty::beauty)
 
     if(WIN32)

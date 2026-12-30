@@ -18,6 +18,8 @@ function(add_test_executable)
         target_include_directories(${TARGET_NAME} PRIVATE ${ARG_INCLUDES})
     endif()
 
+    target_compile_options(${TARGET_NAME} PRIVATE ${BEAUTY_WARNINGS})
+
     target_link_libraries(${TARGET_NAME} PRIVATE doctest::doctest ${ARG_LIBRARIES})
 
     set_target_properties(${TARGET_NAME}

@@ -1,11 +1,12 @@
 from conan import ConanFile
-from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
+from conan.tools.cmake import CMake, CMakeConfigDeps, CMakeToolchain, cmake_layout
 from conan.tools.files import copy, rmdir
 from conan.tools.build import check_min_cppstd
 
 import os
 
-required_conan_version = ">=2"
+# CMakeConfigDeps needs Conan 2.25
+required_conan_version = ">=2.25"
 
 class BeautyConan(ConanFile):
     name            = "beauty"
@@ -83,7 +84,7 @@ class BeautyConan(ConanFile):
         tc.variables["BEAUTY_BUILD_EXAMPLES"] = self._build_examples
         tc.variables["BUILD_TESTING"] = self._build_tests
         tc.generate()
-        deps = CMakeDeps(self)
+        deps = CMakeConfigDeps(self)
         deps.generate()
 
     def build(self):

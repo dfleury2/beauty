@@ -25,7 +25,7 @@ router::add_route(beast::http::verb v, route&& r)
 
                 int lh_cost = 0, rh_cost = 0;
                 int power = 1;
-                for (int i = lh_segment_count - 1; i >= 0; --i) {
+                for (int i = static_cast<int>(lh_segment_count) - 1; i >= 0; --i) {
                     if (lh.segments()[i][0] == ':') lh_cost += power;
                     if (rh.segments()[i][0] == ':') rh_cost += power;
                     power *= 2;

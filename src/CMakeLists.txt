@@ -58,6 +58,8 @@ target_compile_features(beauty
         cxx_std_17
 )
 
+target_compile_options(beauty PRIVATE ${BEAUTY_WARNINGS})
+
 include(GenerateExportHeader)
 generate_export_header(beauty EXPORT_FILE_NAME ${CMAKE_BINARY_DIR}/src/beauty/export.hpp)
 
@@ -78,7 +80,11 @@ if(UNIX)
         PRIVATE
             LINUX
             UNIX
-            _FORTIFY_SOURCE=2
+    )
+    # Only with the optimizations, required by glibc. Some compilers already define it
+    target_compile_options(beauty
+        PRIVATE
+            "$<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=2>"
     )
     target_link_options(beauty
         PRIVATE

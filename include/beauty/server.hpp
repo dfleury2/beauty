@@ -81,7 +81,8 @@ public:
         server_route& ws(ws_handler&& handler) { _server.ws(_path, std::move(handler)); return *this;}
 
     private:
-        server_route& add_route(beast::http::verb verb, const server_route_info& info, route_cb&& cb);
+        // Not exported with the server: a nested class has its own export
+        BEAUTY_EXPORT server_route& add_route(beast::http::verb verb, const server_route_info& info, route_cb&& cb);
 
     private:
         server& _server;

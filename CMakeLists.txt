@@ -1,7 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
 
-cmake_policy(SET CMP0111 OLD)
-
 set(VERSION 1.0.8)
 
 project(Beauty LANGUAGES CXX VERSION ${VERSION})
@@ -18,6 +16,15 @@ endif()
 if(UNIX)
     set(THREADS_PREFER_PTHREAD_FLAG ON)
     find_package(Threads REQUIRED)
+endif()
+
+# Warnings of the Beauty code only: the projects using it keep their own options.
+# The callbacks often ignore one of their parameters, this is not reported.
+# Nor are the standard types in the exported classes (C4251, C4275).
+if(MSVC)
+    set(BEAUTY_WARNINGS /W4 /wd4100 /wd4251 /wd4275)
+else()
+    set(BEAUTY_WARNINGS -Wall -Wextra -Wno-unused-parameter)
 endif()
 
 # Beauty

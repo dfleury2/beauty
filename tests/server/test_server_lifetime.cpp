@@ -39,8 +39,6 @@ struct ServerLifetimeFixture
     // Send a request on an open connection, the response is empty if the server closed it
     static std::string get(asio::ip::tcp::socket& client)
     {
-        constexpr auto timeout = std::chrono::seconds(2);
-
         beast::http::request<beast::http::empty_body> request{beast::http::verb::get, "/", 11};
         request.set(beast::http::field::host, "127.0.0.1");
         boost::system::error_code ec;

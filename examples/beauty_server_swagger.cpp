@@ -74,7 +74,8 @@ int main(int argc, char* argv[])
             {"a", "path", "The first number to add.", "string", "", true},
             {"b", "path", "The second number to add.", "string", "", true}
         },
-        .tags = { "Math"}
+        .tags = { "Math"},
+        .body = {}
     };
 
     server.get("/add/:a/:b", param_info, [](const beauty::request& req, beauty::response& res) {

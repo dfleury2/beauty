@@ -27,8 +27,8 @@ using route_cb = std::function<void(const beauty::request& req, beauty::response
 class BEAUTY_EXPORT route
 {
 public:
-    explicit route(const std::string& path, route_cb&& cb = [](const auto& req, auto& res){});
-    route(const std::string& path, const beauty::route_info& route_info, route_cb&& cb = [](const auto& req, auto& res){});
+    explicit route(const std::string& path, route_cb&& cb = [](const auto&, auto&){});
+    route(const std::string& path, const beauty::route_info& route_info, route_cb&& cb = [](const auto&, auto&){});
     route(const std::string& path, ws_handler&& handler);
 
     bool match(beauty::request& req, bool is_websocket = false) const noexcept;

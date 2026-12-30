@@ -159,21 +159,21 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
 #if BEAUTY_ENABLE_OPENSSL
         std::shared_ptr<session_client_https> session_https;
 #endif
-        auto _url = beauty::url(url);
+        auto request_url = beauty::url(url);
 
-        if (_url.is_https()) {
+        if (request_url.is_https()) {
 #if BEAUTY_ENABLE_OPENSSL
             session_https = std::make_shared<session_client_https>(ioc,
                     _app.client_ssl_context());
 
-            session_https->run(std::move(req), _url, d);
+            session_https->run(std::move(req), request_url, d);
 #else
             throw std::runtime_error("OpenSSL is not activated");
 #endif
         }
         else {
             session_http = std::make_shared<session_client_http>(ioc);
-            session_http->run(std::move(req), _url, d);
+            session_http->run(std::move(req), request_url, d);
         }
 
         ioc.restart();
@@ -181,7 +181,7 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
 
         response = std::move(
 #if BEAUTY_ENABLE_OPENSSL
-                _url.is_https() ? session_https->response():
+                request_url.is_https() ? session_https->response():
 #endif
                 session_http->response());
     }

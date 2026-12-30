@@ -114,7 +114,7 @@ decode(InputIt first, InputIt last)
                 {
                     if (*first == '=' && *(first + 1) == '=' && first + 2 == last)
                     {
-                        *p++ = n >> 16;
+                        *p++ = static_cast<char>(n >> 16);
                         res.resize(p - std::begin(res));
                         return res;
                     }
@@ -122,8 +122,8 @@ decode(InputIt first, InputIt last)
                 }
                 if (*first == '=' && first + 1 == last)
                 {
-                    *p++ = n >> 16;
-                    *p++ = n >> 8 & 0xffu;
+                    *p++ = static_cast<char>(n >> 16);
+                    *p++ = static_cast<char>(n >> 8 & 0xffu);
                     res.resize(p - std::begin(res));
                     return res;
                 }
@@ -133,9 +133,9 @@ decode(InputIt first, InputIt last)
             n += idx << (24 - i * 6);
         }
 
-        *p++ = n >> 16;
-        *p++ = n >> 8 & 0xffu;
-        *p++ = n & 0xffu;
+        *p++ = static_cast<char>(n >> 16);
+        *p++ = static_cast<char>(n >> 8 & 0xffu);
+        *p++ = static_cast<char>(n & 0xffu);
     }
 
     return res;
