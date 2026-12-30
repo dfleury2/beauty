@@ -96,6 +96,9 @@ acceptor::stop()
 void
 acceptor::do_accept()
 {
+    // Each connection carries its own strand, used by its HTTP/S or WebSocket session
+    _socket = asio::ip::tcp::socket(asio::make_strand(_app.ioc()));
+
     _acceptor.async_accept(
         _socket,
         [me = shared_from_this()](auto ec) {
@@ -121,10 +124,10 @@ acceptor::on_accept(boost::system::error_code ec)
         // Create the session SLL or not and run it
         if (_app.is_ssl_activated()) {
 #if BEAUTY_ENABLE_OPENSSL
-            std::make_shared<session_https>(_app.ioc(), std::move(_socket), _router, _app.ssl_context())->run();
+            std::make_shared<session_https>(std::move(_socket), _router, _app.ssl_context())->run();
 #endif
         } else {
-            std::make_shared<session_http>(_app.ioc(), std::move(_socket), _router)->run();
+            std::make_shared<session_http>(std::move(_socket), _router)->run();
         }
     }
 

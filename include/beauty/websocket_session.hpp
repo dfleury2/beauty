@@ -12,7 +12,6 @@
 #include <iostream>
 #include <memory>
 #include <deque>
-#include <mutex>
 
 namespace asio = boost::asio;
 namespace beast = boost::beast;
@@ -24,6 +23,7 @@ namespace beauty {
 // --------------------------------------------------------------------------
 class websocket_session : public std::enable_shared_from_this<websocket_session> {
 public:
+    // The socket executor must be a strand: it serializes all the session operations
     explicit websocket_session(asio::ip::tcp::socket&& socket, const beauty::route& route) :
             _websocket(std::move(socket)),
             _route(route)
@@ -90,11 +90,7 @@ private:
         bool binary_mode{false};
     };
 
-    std::deque<message> _queue;
-    // The session runs on a plain (multi-threaded) io_context executor: posted
-    // do_write calls and on_write completions can interleave on different
-    // threads, so every access to _queue and the write chain is serialized.
-    std::mutex _write_mutex;
+    std::deque<message> _queue; // Only accessed from the socket strand
 
 private:
     void on_accept(beast::error_code ec)
@@ -141,7 +137,6 @@ private:
 
     void do_write(std::string&& str, bool binary_mode)
     {
-        std::lock_guard<std::mutex> lock(_write_mutex);
         message msg;
         msg.buffer = std::move(str);
         msg.binary_mode = binary_mode;
@@ -164,7 +159,6 @@ private:
 
     void on_write(beast::error_code ec, std::size_t)
     {
-        std::lock_guard<std::mutex> lock(_write_mutex);
         //std::cout << "websocket_session: " << _ws_context.uuid << " - on write" << std::endl;
         if (ec) {
             return fail(ec, "write");

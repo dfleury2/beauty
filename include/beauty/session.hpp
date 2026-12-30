@@ -35,19 +35,18 @@ public:
             void*>;
 
 public:
+    // The socket executor must be a strand: it serializes all the session operations
     template<bool U = SSL, typename std::enable_if_t<!U, int> = 0>
-    session(asio::io_context& ioc, asio::ip::tcp::socket&& socket, const beauty::router& router) :
+    session(asio::ip::tcp::socket&& socket, const beauty::router& router) :
           _socket(std::move(socket)),
-          _strand(asio::make_strand(ioc)),
           _router(router)
     {}
 
 #if BEAUTY_ENABLE_OPENSSL
     template<bool U = SSL, typename std::enable_if_t<U, int> = 0>
-    session(asio::io_context& ioc, asio::ip::tcp::socket&& socket, const beauty::router& router, asio::ssl::context& ctx) :
+    session(asio::ip::tcp::socket&& socket, const beauty::router& router, asio::ssl::context& ctx) :
           _socket(std::move(socket)),
           _stream(_socket, ctx),
-          _strand(asio::make_strand(ioc)),
           _router(router)
     {}
 #endif
@@ -60,11 +59,9 @@ public:
             // Perform the SSL handshake
             _stream.async_handshake(
                 asio::ssl::stream_base::server,
-                asio::bind_executor(
-                    _strand,
-                    [me = this->shared_from_this()](auto ec) {
-                        me->on_ssl_handshake(ec);
-                }));
+                [me = this->shared_from_this()](auto ec) {
+                    me->on_ssl_handshake(ec);
+                });
 #endif
         } else {
             do_read();
@@ -90,18 +87,14 @@ public:
         // Read a full request (only if on _stream/_socket)
         if constexpr(SSL) {
             beast::http::async_read(_stream, _buffer, *_request_parser,
-                asio::bind_executor(
-                    _strand,
-                    [me = this->shared_from_this()](auto ec, auto bytes_transferred) {
-                        me->on_read(ec, bytes_transferred);
-                    }));
+                [me = this->shared_from_this()](auto ec, auto bytes_transferred) {
+                    me->on_read(ec, bytes_transferred);
+                });
         } else {
             beast::http::async_read(_socket, _buffer, *_request_parser,
-                asio::bind_executor(
-                    _strand,
-                    [me = this->shared_from_this()](auto ec, auto bytes_transferred) {
-                        me->on_read(ec, bytes_transferred);
-                    }));
+                [me = this->shared_from_this()](auto ec, auto bytes_transferred) {
+                    me->on_read(ec, bytes_transferred);
+                });
         }
     }
 
@@ -127,7 +120,7 @@ public:
             }
             else {
                 response->on_done([me = this->shared_from_this(), response] {
-                    asio::dispatch(me->_strand, [me, response] { me->do_write(response); });
+                    asio::dispatch(me->_socket.get_executor(), [me, response] { me->do_write(response); });
                 });
             }
         }
@@ -143,21 +136,17 @@ public:
             beast::http::async_write(
                 this->_stream,
                 *response,
-                asio::bind_executor(this->_strand,
-                        [me = this->shared_from_this(), response](auto ec, auto bytes_transferred) {
-                            me->on_write(ec, bytes_transferred, response->need_eof());
-                        }
-                )
+                [me = this->shared_from_this(), response](auto ec, auto bytes_transferred) {
+                    me->on_write(ec, bytes_transferred, response->need_eof());
+                }
             );
         } else {
             beast::http::async_write(
                 this->_socket,
                 *response,
-                asio::bind_executor(this->_strand,
-                        [me = this->shared_from_this(), response](auto ec, auto bytes_transferred) {
-                            me->on_write(ec, bytes_transferred, response->need_eof());
-                        }
-                )
+                [me = this->shared_from_this(), response](auto ec, auto bytes_transferred) {
+                    me->on_write(ec, bytes_transferred, response->need_eof());
+                }
             );
         }
     }
@@ -187,11 +176,9 @@ public:
         if constexpr(SSL) {
             // Perform the SSL shutdown
             _stream.async_shutdown(
-                asio::bind_executor(
-                    _strand,
-                    [me = this->shared_from_this()](auto ec){
-                        me->on_ssl_shutdown(ec);
-                    }));
+                [me = this->shared_from_this()](auto ec){
+                    me->on_ssl_shutdown(ec);
+                });
         } else {
             // Send a TCP shutdown
             boost::system::error_code ec;
@@ -212,8 +199,7 @@ public:
 
 private:
     asio::ip::tcp::socket _socket;
-    stream_type                                   _stream = {};
-    asio::strand<asio::io_context::executor_type> _strand;
+    stream_type _stream = {};
     beast::flat_buffer  _buffer;
     beauty::request     _request;
     std::unique_ptr<beast::http::request_parser<beast::http::string_body>> _request_parser;

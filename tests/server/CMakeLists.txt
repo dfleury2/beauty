@@ -5,11 +5,18 @@ add_test_executable(
         test_postponed_response.cpp
         test_reset_client.cpp
         test_server.cpp
+        test_server_ssl.cpp
         test_websocket_session_reset.cpp
+        test_websocket_session_strand.cpp
     INCLUDES
         ../include
     LIBRARIES
         beauty::beauty
+)
+
+# Certificates used by the HTTPS tests
+target_compile_definitions(tst_server PRIVATE
+    BEAUTY_TEST_CERTIFICATES_DIR="${PROJECT_SOURCE_DIR}/examples"
 )
 
 # timeBeginPeriod, to get the same timer resolution as on Linux
