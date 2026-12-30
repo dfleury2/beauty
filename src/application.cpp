@@ -61,6 +61,11 @@ application::~application()
 
     // The remaining timers use the io_context, they must be destroyed before it
     timers.clear();
+
+    // Only when destroyed by a handler: a worker cannot wait for itself
+    for (auto& worker : _threads) {
+        worker.detach();
+    }
 }
 
 // --------------------------------------------------------------------------
@@ -74,7 +79,7 @@ application::start(int concurrency)
     std::unique_lock lock(_state_mutex);
 
     // Wait for the previous workers without the lock, their handlers may need it
-    while (is_stopped() && _active_threads != 0 && !is_worker()) {
+    while (is_stopped() && !_threads.empty() && !is_worker()) {
         lock.unlock();
         wait_workers();
         lock.lock();
@@ -91,12 +96,13 @@ application::start(int concurrency)
         ioc().restart();
     }
     _state = State::started;
+    _state_changed.notify_all();
 
-    // Run the I/O service on the requested number of threads
-    _threads.resize(std::max(1, concurrency));
-    for(auto& t : _threads) {
+    // Run the I/O service on the requested number of threads. The previous ones are
+    // still there when a handler starts the application again.
+    for (int worker = 0; worker < std::max(1, concurrency); ++worker) {
         int id = ++_active_threads;
-        t = std::thread([this, id] {
+        _threads.emplace_back([this, id] {
             beauty::thread_set_name(_thread_name_prefix + std::to_string(id));
 
             for(;;) {
@@ -111,10 +117,11 @@ application::start(int concurrency)
                     std::cout << "worker error: unknown exception" << std::endl;
                 }
             }
+
+            const std::lock_guard worker_lock(_state_mutex);
             --_active_threads;
+            _state_changed.notify_all();
         });
-        t.detach();
-            // Threads are detached, it's easier to stop inside an handler
     }
 }
 
@@ -136,6 +143,7 @@ application::stop(bool reset)
         return wait_workers();
     }
     _state = State::stopped;
+    _state_changed.notify_all();
 
     if (reset) {
         // Take the timers out of the list, the I/O threads can still register new ones
@@ -166,9 +174,17 @@ application::wait_workers() const
     }
 
     // Another thread may start the application again, with new workers
-    while(is_stopped() && _active_threads != 0) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    std::unique_lock lock(_state_mutex);
+    _state_changed.wait(lock, [this] { return !is_stopped() || _active_threads == 0; });
+    if (!is_stopped()) {
+        return;
     }
+
+    // No more handler, only the end of the threads
+    for (auto& worker : _threads) {
+        worker.join();
+    }
+    _threads.clear();
 }
 
 // --------------------------------------------------------------------------
@@ -183,6 +199,7 @@ application::run()
             ioc().restart();
         }
         _state = State::started;
+        _state_changed.notify_all();
     }
 
     // Run
@@ -195,9 +212,10 @@ application::wait() const
 {
     if (!is_ioc_owner()) return;
 
-    while(!is_stopped()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
-    }
+    std::unique_lock lock(_state_mutex);
+    _state_changed.wait(lock, [this] { return is_stopped(); });
+    lock.unlock();
+
     wait_workers();
 }
 

@@ -33,7 +33,7 @@ TEST_CASE("Run Twice")
     beauty::start();
     CHECK(beauty::is_started());
 
-    bool timer_is_called = false;
+    std::atomic_bool timer_is_called = false;
     beauty::after(0.100, [&] {timer_is_called = true;});
     beauty::after(0.150, [&] {timer_is_called = false;});
 
@@ -320,4 +320,62 @@ TEST_CASE("Start called by a handler and by another thread after a stop")
     std::promise<void> handler_called;
     app.post([&handler_called] { handler_called.set_value(); });
     CHECK_EQ(handler_called.get_future().wait_for(timeout), std::future_status::ready);
+}
+
+// --------------------------------------------------------------------------
+// The objects of a worker thread are destroyed after its last handler: they may
+// use objects which are destroyed after the application
+// --------------------------------------------------------------------------
+struct SlowThreadObject
+{
+    ~SlowThreadObject()
+    {
+        constexpr auto destruction_duration = std::chrono::milliseconds(100);
+
+        if (destroyed) {
+            std::this_thread::sleep_for(destruction_duration);
+            destroyed->set_value();
+        }
+    }
+
+    std::promise<void>* destroyed = nullptr;
+};
+
+// --------------------------------------------------------------------------
+TEST_CASE("The worker threads are ended when the application is stopped")
+{
+    std::promise<void> destroyed;
+    const auto thread_end = destroyed.get_future();
+    beauty::application app;
+    app.start();
+
+    std::promise<void> object_created;
+    app.post([&] {
+        thread_local SlowThreadObject thread_object;
+        thread_object.destroyed = &destroyed;
+        object_created.set_value();
+    });
+    object_created.get_future().get();
+
+    SUBCASE("With stop()") {
+        app.stop();
+    }
+
+    SUBCASE("With wait(), stopped by a handler") {
+        app.post([&app] { app.stop(); });
+        app.wait();
+    }
+
+    SUBCASE("With start(), stopped by a handler") {
+        std::promise<void> stopped;
+        app.post([&] {
+            app.stop();
+            stopped.set_value();
+        });
+        stopped.get_future().get();
+        app.start();
+    }
+
+    CHECK_EQ(thread_end.wait_for(std::chrono::seconds(0)), std::future_status::ready);
+    thread_end.wait(); // It uses the local variables
 }

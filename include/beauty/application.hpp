@@ -10,6 +10,7 @@
 #endif
 
 #include <vector>
+#include <condition_variable>
 #include <mutex>
 #include <thread>
 #include <optional>
@@ -109,12 +110,15 @@ private:
     std::optional<certificates> _certificates;
 #endif
 
-    std::vector<std::thread>    _threads;
+    // Ended by wait_workers(), which is also called by wait() const
+    mutable std::vector<std::thread> _threads;
 
     enum class State { waiting, started, stopped };
     std::atomic<State> _state{State::waiting}; // Three State allows a good ioc.restart
-    std::mutex         _state_mutex; // Protects the changes of state, never held to wait for the workers
-    std::atomic<int>   _active_threads{0}; // std::barrier in C++20
+    mutable std::mutex _state_mutex; // Protects the members below, _threads and the changes of state.
+                                     // Never held to wait for a handler.
+    mutable std::condition_variable _state_changed;
+    int                _active_threads{0}; // Workers which may still run a handler
 
     std::string _thread_name_prefix = "beauty:wkr_";
 };
