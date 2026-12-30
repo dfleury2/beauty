@@ -78,6 +78,20 @@ not_found(const request& req) {
 
 //---------------------------------------------------------------------------
 std::shared_ptr<response>
+method_not_allowed(const request& req, const std::string& allowed_methods) {
+    auto res = std::make_shared<response>(http::status::method_not_allowed, req.version());
+    res->set(http::field::server, BEAUTY_PROJECT_VERSION);
+    res->set(http::field::allow, allowed_methods);
+    res->set(content_type::text_plain);
+    res->keep_alive(req.keep_alive());
+    res->body() = "The method [" + std::string(req.method_string())
+                  + "] is not allowed for '" + std::string(req.target()) + "'.";
+
+    return res;
+}
+
+//---------------------------------------------------------------------------
+std::shared_ptr<response>
 server_error(const request& req, const char* message) {
     auto res = std::make_shared<response>(http::status::internal_server_error, req.version());
     res->set(http::field::server, BEAUTY_PROJECT_VERSION);

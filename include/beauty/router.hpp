@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace beast = boost::beast;
@@ -49,6 +50,9 @@ public:
     // Timeout of the route matching this request target
     [[nodiscard]] std::chrono::steady_clock::duration
     timeout(beast::http::verb v, std::string_view target) const noexcept;
+
+    // Methods of the HTTP routes matching this request target, as in the Allow header: "GET, PUT"
+    [[nodiscard]] std::string allowed_methods(std::string_view target) const;
 
     routes::const_iterator begin() const noexcept { return _routes.begin(); }
     routes::const_iterator end() const noexcept { return _routes.end(); }

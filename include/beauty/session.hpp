@@ -360,7 +360,7 @@ private:
 
         auto found_method = _router.find(_request.method());
         if (found_method == _router.end()) {
-            return helper::bad_request(_request, "Not supported HTTP-method");
+            return no_matching_route();
         }
 
         // Try to match a route for this request target
@@ -410,7 +410,20 @@ private:
             }
         }
 
-        return helper::not_found(_request);
+        return no_matching_route();
+    }
+
+    std::shared_ptr<response>
+    no_matching_route() const
+    {
+        // The methods of the HTTP routes do not matter to open a WebSocket
+        const std::string_view target{_request.target().data(), _request.target().size()};
+        const auto allowed_methods = _is_websocket ? std::string() : _router.allowed_methods(target);
+        if (allowed_methods.empty()) {
+            return helper::not_found(_request);
+        }
+
+        return helper::method_not_allowed(_request, allowed_methods);
     }
 
     // False once abandoned, even if a handler was already waiting to be run

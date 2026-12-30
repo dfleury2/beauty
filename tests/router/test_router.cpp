@@ -162,3 +162,20 @@ TEST_CASE("Route priority")
         }
     }
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE("Allowed methods")
+{
+    const auto empty_route = [](const beauty::request&, beauty::response&) {};
+
+    beauty::router router;
+    router.add_route(beast::http::verb::put, beauty::route("/person/:id", empty_route));
+    router.add_route(beast::http::verb::get, beauty::route("/person/:id", empty_route));
+    router.add_route(beast::http::verb::delete_, beauty::route("/other", empty_route));
+    router.add_route(beast::http::verb::get, beauty::route("/chat", beauty::ws_handler{}));
+
+    CHECK_EQ(router.allowed_methods("/person/1"), "GET, PUT");
+    CHECK_EQ(router.allowed_methods("/other?a=b"), "DELETE");
+    CHECK_EQ(router.allowed_methods("/unknown"), "");
+    CHECK_EQ(router.allowed_methods("/chat"), "");
+}

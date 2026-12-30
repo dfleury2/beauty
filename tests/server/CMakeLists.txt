@@ -4,6 +4,7 @@ add_test_executable(
         test_acceptor.cpp
         test_body_limit.cpp
         test_long_transaction.cpp
+        test_method_not_allowed.cpp
         test_postponed_response.cpp
         test_reset_client.cpp
         test_route_exception.cpp

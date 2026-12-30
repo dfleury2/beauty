@@ -28,6 +28,13 @@ std::shared_ptr<response>
 not_found(const beauty::request& req);
 
 //---------------------------------------------------------------------------
+// Returns a method not allowed response, with the allowed ones: "GET, PUT"
+//---------------------------------------------------------------------------
+BEAUTY_EXPORT
+std::shared_ptr<response>
+method_not_allowed(const beauty::request& req, const std::string& allowed_methods);
+
+//---------------------------------------------------------------------------
 // Returns a server error response
 //---------------------------------------------------------------------------
 BEAUTY_EXPORT

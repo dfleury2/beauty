@@ -1,6 +1,7 @@
 #include <beauty/router.hpp>
 
 #include <algorithm>
+#include <set>
 
 namespace beauty {
 // --------------------------------------------------------------------------
@@ -55,6 +56,29 @@ router::timeout(beast::http::verb v, std::string_view target) const noexcept
     const auto duration = route ? route->timeout().value_or(_timeout) : _timeout;
 
     return duration;
+}
+
+// --------------------------------------------------------------------------
+std::string
+router::allowed_methods(std::string_view target) const
+{
+    // Sorted, the routes are not
+    std::set<std::string> methods;
+    for (const auto& [verb, verb_routes] : _routes) {
+        if (find_route(verb, target)) {
+            methods.insert(std::string(beast::http::to_string(verb)));
+        }
+    }
+
+    std::string allowed;
+    for (const auto& method : methods) {
+        if (!allowed.empty()) {
+            allowed += ", ";
+        }
+        allowed += method;
+    }
+
+    return allowed;
 }
 
 // --------------------------------------------------------------------------
