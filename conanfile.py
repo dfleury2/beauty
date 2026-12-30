@@ -1,8 +1,7 @@
-from conan import ConanFile, conan_version
+from conan import ConanFile
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 from conan.tools.files import copy, rmdir
 from conan.tools.build import check_min_cppstd
-from conan.tools.scm import Version
 
 import os
 
@@ -57,7 +56,12 @@ class BeautyConan(ConanFile):
         #copy(self, "LICENSE", dst=self.export_folder, src=self.recipe_folder)
 
     def layout(self):
-        cmake_layout(self, src_folder="src")
+        cmake_layout(self)
+
+        # Editable mode: generated headers and output directories set in src/CMakeLists.txt
+        self.cpp.build.includedirs = ["src"]
+        self.cpp.build.libdirs = [os.path.join("lib", path) for path in self.cpp.build.libdirs]
+        self.cpp.build.bindirs = [os.path.join("bin", path) for path in self.cpp.build.bindirs]
 
     def requirements(self):
         self.requires("boost/[>=1.78.0]", transitive_headers=True)
@@ -95,38 +99,14 @@ class BeautyConan(ConanFile):
         copy(self, "*.t", dst=os.path.join(self.package_folder, "tests"), src=os.path.join(self.build_folder, "t"))
         rmdir(self, os.path.join(self.package_folder, "lib", "cmake"))
 
-    def layout(self):
-        if conan_version < Version("2"):
-            # package_info
-            self.cpp.package.includedirs = ["include"]
-            self.cpp.package.libs = ["beauty"]
+    def package_info(self):
+        self.cpp_info.libs = ["beauty"]
+        self.cpp_info.set_property("cmake_file_name", "Beauty")
+        self.cpp_info.set_property("cmake_target_name", "beauty::beauty")
 
-            # layout info
-            self.cpp.build.includedirs = ["src"]
-            self.cpp.build.libdirs = ["lib"]
-            self.cpp.build.libs = ["beauty"]
-
-            self.cpp.source.includedirs = ["include"]
-
-            # build folder detection for editable mode
-            conan_folders_build = os.getenv("CONAN_FOLDERS_BUILD", "build")
-            if "CONAN_FOLDERS_BUILD" not in os.environ:
-                build_type = str(self.settings.build_type).lower()
-                if os.path.isdir(os.path.join(self.recipe_folder, f"cmake-build-{build_type}")):
-                    conan_folders_build = f"cmake-build-{build_type}"
-
-            self.folders.build = conan_folders_build
-            print(f"-- Conan folders build {self.folders.build}")
-            self.folders.generators = self.folders.build
-
-        else:
-            self.cpp_info.libs = ["beauty"]
-            self.cpp_info.set_property("cmake_file_name", "Beauty")
-            self.cpp_info.set_property("cmake_target_name", "beauty::beauty")
-
-            if self.settings.os in ["Linux", "FreeBSD"]:
-                self.cpp_info.system_libs = ["pthread"]
-            elif self.settings.os == "Windows":
-                self.cpp_info.system_libs = ["crypt32"]
-            if self.options.openssl:
-                self.cpp_info.defines = ["BEAUTY_ENABLE_OPENSSL"]
+        if self.settings.os in ["Linux", "FreeBSD"]:
+            self.cpp_info.system_libs = ["pthread"]
+        elif self.settings.os == "Windows":
+            self.cpp_info.system_libs = ["crypt32"]
+        if self.options.openssl:
+            self.cpp_info.defines = ["BEAUTY_ENABLE_OPENSSL"]

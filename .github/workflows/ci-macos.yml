@@ -39,9 +39,9 @@ jobs:
 
       - name: Install Conan Dependencies
         run: |
-          conan install -r conancenter conanfile.py -of ${{ github.workspace }} -pr:b clang-15 -pr:h clang-15 --build=missing
+          conan install -r conancenter conanfile.py -pr:b clang-15 -pr:h clang-15 --build=missing
 
       - name: Build
         run: |
-          cmake -S . -B ${{ github.workspace }}/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS:BOOL=OFF
+          cmake -S . -B ${{ github.workspace }}/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS:BOOL=OFF
           cmake --build ${{ github.workspace }}/build

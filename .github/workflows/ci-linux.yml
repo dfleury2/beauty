@@ -43,16 +43,15 @@ jobs:
         run: conan profile detect --force --name=gcc-13
 
       - name: Install Conan Dependencies
-        run: conan install . -o beauty/*:shared=${{ matrix.shared }} -o beauty/*:openssl=${{ matrix.openssl }} -of $BUILD_DIR -pr:b gcc-13 -pr:h gcc-13 --build=missing
+        run: conan install . -o beauty/*:shared=${{ matrix.shared }} -o beauty/*:openssl=${{ matrix.openssl }} -pr:b gcc-13 -pr:h gcc-13 --build=missing
 
       - name: Build
         run: |
-          cmake -S . -B $BUILD_DIR --preset conan-release          
-          cmake --build $BUILD_DIR --preset conan-release
+          cmake --preset conan-release
+          cmake --build --preset conan-release
 
       - name: Test
-        working-directory: ${{ env.BUILD_DIR }}
-        run: ctest --output-on-failure
+        run: ctest --preset conan-release --output-on-failure
 
   ci-linux-gcc-13-distribution-boost:
     name: ci-linux-g++-13-distribution-boost-static-release

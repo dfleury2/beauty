@@ -297,9 +297,9 @@ For Conan, you need to provide a profile, here, using default as profile.
 ```shell
 git clone https://github.com/dfleury2/beauty.git
 cd beauty/
-conan install . -pr:h default -pr:b default -b missing -of build
-cmake -S . -B build --preset conan-release
-cmake --build build --preset conan-release
+conan install . -pr:h default -pr:b default -b missing
+cmake --preset conan-release
+cmake --build --preset conan-release
 ```
 
 If you do not want to use Conan, you can try:
@@ -315,7 +315,7 @@ Hope your the dependencies are found on your Linux.
 
 If you want to disable openssl:
 ```shell
-conan install . -o "&:openssl=False" -pr:h default -pr:b default -b missing -of build
+conan install . -o "&:openssl=False" -pr:h default -pr:b default -b missing
 ```
 
 In case you want to build and run unit tests, you can use the following command:
@@ -363,9 +363,9 @@ automatically for VS2022.
 ```shell
 git clone https://github.com/dfleury2/beauty.git
 cd beauty
-conan install . -o "beauty/*:openssl=False" -o "beauty/*:shared=False" -pr vs2022 -b missing -of build
-cmake -S . -B build --preset conan-default
-cmake --build build --config Release --parallel
+conan install . -o "beauty/*:openssl=False" -o "beauty/*:shared=False" -pr vs2026 -b missing
+cmake --preset conan-default
+cmake --build --preset conan-release --parallel
 ```
 
 The binaries will be created in the `build\examples\Release` directory.
@@ -375,9 +375,9 @@ For a Full dynamic compilation without SSL:
 ```shell
 git clone https://github.com/dfleury2/beauty.git
 cd beauty
-conan install . -o "beauty/*:openssl=False" -o "*:shared=True" -pr vs2022 -b missing -of build
-cmake -S . -B build --preset conan-default
-cmake --build build --config Release --parallel
+conan install . -o "beauty/*:openssl=False" -o "*:shared=True" -pr vs2026 -b missing
+cmake --preset conan-default
+cmake --build --preset conan-release --parallel
 ```
 
 To be improved...
