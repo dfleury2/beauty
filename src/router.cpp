@@ -33,19 +33,40 @@ router::add_route(beast::http::verb v, route&& r)
 std::uint64_t
 router::body_limit(beast::http::verb v, std::string_view target) const noexcept
 {
+    const auto* route = find_route(v, target);
+
+    const auto limit = route ? route->body_limit().value_or(_body_limit) : _body_limit;
+
+    return limit;
+}
+
+// --------------------------------------------------------------------------
+std::chrono::steady_clock::duration
+router::timeout(beast::http::verb v, std::string_view target) const noexcept
+{
+    const auto* route = find_route(v, target);
+
+    const auto duration = route ? route->timeout().value_or(_timeout) : _timeout;
+
+    return duration;
+}
+
+// --------------------------------------------------------------------------
+const route*
+router::find_route(beast::http::verb v, std::string_view target) const noexcept
+{
     const auto found_method = _routes.find(v);
     if (found_method == _routes.end()) {
-        return _body_limit;
+        return nullptr;
     }
 
-    // Same order as the request handling: the first matching route is the one called
     for (const auto& route : found_method->second) {
         if (route.match(target)) {
-            return route.body_limit().value_or(_body_limit);
+            return &route;
         }
     }
 
-    return _body_limit;
+    return nullptr;
 }
 
 }

@@ -8,6 +8,7 @@
 #include <beauty/swagger.hpp>
 #include <beauty/export.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -22,6 +23,10 @@ struct server_route_info {
     std::optional<std::uint64_t> body_limit;
 
     beauty::route_info route_info;
+
+    // Maximum time to wait for the client between two parts of the request or response body,
+    // server::timeout() if empty. It does not limit the time taken by the route itself.
+    std::optional<std::chrono::steady_clock::duration> timeout;
 };
 
 // --------------------------------------------------------------------------
@@ -104,6 +109,14 @@ public:
     // Maximum size of the request bodies in bytes, for the routes without their own limit.
     // Must be called before listen().
     server& body_limit(std::uint64_t limit) { _router.body_limit(limit); return *this; }
+
+    // Maximum time to wait for the client, 60 seconds by default. Its connection is closed
+    // afterwards. It applies to a whole request header (including the time between two requests),
+    // then between two parts of a body.
+    // The time taken by the routes is not limited, and WebSockets have their own timeouts.
+    // Must be called before listen().
+    server& timeout(std::chrono::steady_clock::duration duration)
+    { _router.timeout(duration); return *this; }
 
     server_route add_route(const std::string& path) { return {*this, path}; }
 

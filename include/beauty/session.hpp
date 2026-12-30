@@ -14,9 +14,11 @@
 #include <boost/asio/ssl/stream.hpp>
 #endif
 
+#include <chrono>
 #include <string>
 #include <string_view>
 #include <memory>
+#include <optional>
 #include <type_traits>
 
 namespace asio = boost::asio;
@@ -32,12 +34,12 @@ class session : public std::enable_shared_from_this<session<SSL>>
 {
 public:
     using stream_type = std::conditional_t<SSL,
-            asio::ssl::stream<asio::ip::tcp::socket>,
+            asio::ssl::stream<beast::tcp_stream>,
             void*>;
     // The TLS stream owns its socket, to be transferred as a whole to a WebSocket session
     using socket_type = std::conditional_t<SSL,
-            asio::ip::tcp::socket&,
-            asio::ip::tcp::socket>;
+            beast::tcp_stream&,
+            beast::tcp_stream>;
 
 public:
     // The socket executor must be a strand: it serializes all the session operations
@@ -50,7 +52,7 @@ public:
 #if BEAUTY_ENABLE_OPENSSL
     template<bool U = SSL, typename std::enable_if_t<U, int> = 0>
     session(asio::ip::tcp::socket&& socket, const beauty::router& router, asio::ssl::context& ctx) :
-          _stream(std::move(socket), ctx),
+          _stream(beast::tcp_stream(std::move(socket)), ctx),
           _socket(_stream.next_layer()),
           _router(router)
     {}
@@ -62,6 +64,7 @@ public:
         if constexpr(SSL) {
 #if BEAUTY_ENABLE_OPENSSL
             // Perform the SSL handshake
+            _socket.expires_after(_router.timeout());
             _stream.async_handshake(
                 asio::ssl::stream_base::server,
                 [me = this->shared_from_this()](auto ec) {
@@ -89,6 +92,9 @@ public:
         _request_parser = std::make_unique<beast::http::request_parser<beast::http::string_body>>();
         _request_parser->body_limit(boost::none); // Depends on the route, set once the header is read
 
+        // For the whole header, whatever the number of reads: Beast closes the socket afterwards
+        _socket.expires_after(_router.timeout());
+
         // Read the request header (only if on _stream/_socket)
         if constexpr(SSL) {
             beast::http::async_read_header(_stream, _buffer, *_request_parser,
@@ -110,14 +116,21 @@ public:
             return do_close();
         }
 
+        // Usually a keep-alive connection which is not used anymore
+        if (ec == beast::error::timeout) {
+            return;
+        }
+
         if (ec) {
             return fail(ec, "read header");
         }
 
+        const auto& header = _request_parser->get();
+        const std::string_view target{header.target().data(), header.target().size()};
+        _body_timeout = _router.timeout(header.method(), target);
+
         // Apply the body limit of the route, only when a body is expected
         if (!_request_parser->is_done()) {
-            const auto& header = _request_parser->get();
-            const std::string_view target{header.target().data(), header.target().size()};
             const auto body_limit = _router.body_limit(header.method(), target);
             _request_parser->body_limit(body_limit);
 
@@ -133,14 +146,21 @@ public:
 
     void do_read_body()
     {
-        // Read the rest of the request (only if on _stream/_socket)
+        if (_request_parser->is_done()) {
+            return on_read({}, 0);
+        }
+
+        // A large body may take time, as long as the client keeps sending it
+        _socket.expires_after(_body_timeout);
+
+        // Read the next part of the request (only if on _stream/_socket)
         if constexpr(SSL) {
-            beast::http::async_read(_stream, _buffer, *_request_parser,
+            beast::http::async_read_some(_stream, _buffer, *_request_parser,
                 [me = this->shared_from_this()](auto ec, auto bytes_transferred) {
                     me->on_read(ec, bytes_transferred);
                 });
         } else {
-            beast::http::async_read(_socket, _buffer, *_request_parser,
+            beast::http::async_read_some(_socket, _buffer, *_request_parser,
                 [me = this->shared_from_this()](auto ec, auto bytes_transferred) {
                     me->on_read(ec, bytes_transferred);
                 });
@@ -158,6 +178,10 @@ public:
 
         if (ec) {
             return fail(ec, "read");
+        }
+
+        if (!_request_parser->is_done()) {
+            return do_read_body();
         }
 
         // Send the response
@@ -180,34 +204,48 @@ public:
         //std::cout << "session: do write" << std::endl;
         response->prepare_payload();
 
-        // Write the response
+        _response_serializer.emplace(*response);
+        _response_serializer->limit(write_size_limit);
+        do_write_some(response);
+    }
+
+    void do_write_some(const std::shared_ptr<response>& response)
+    {
+        // A large response may take time, as long as the client keeps reading it
+        _socket.expires_after(_body_timeout);
+
+        // Write the next part of the response
         if constexpr(SSL) {
-            beast::http::async_write(
+            beast::http::async_write_some(
                 this->_stream,
-                *response,
-                [me = this->shared_from_this(), response](auto ec, auto bytes_transferred) {
-                    me->on_write(ec, bytes_transferred, response->need_eof());
+                *_response_serializer,
+                [me = this->shared_from_this(), response](auto ec, auto /* bytes_transferred */) {
+                    me->on_write(ec, response);
                 }
             );
         } else {
-            beast::http::async_write(
+            beast::http::async_write_some(
                 this->_socket,
-                *response,
-                [me = this->shared_from_this(), response](auto ec, auto bytes_transferred) {
-                    me->on_write(ec, bytes_transferred, response->need_eof());
+                *_response_serializer,
+                [me = this->shared_from_this(), response](auto ec, auto /* bytes_transferred */) {
+                    me->on_write(ec, response);
                 }
             );
         }
     }
 
-    void on_write(boost::system::error_code ec, std::size_t /* bytes_transferred */, bool close)
+    void on_write(boost::system::error_code ec, const std::shared_ptr<response>& response)
     {
         //std::cout << "session: do write" << std::endl;
         if (ec) {
             return fail(ec, "write");
         }
 
-        if (close) {
+        if (!_response_serializer->is_done()) {
+            return do_write_some(response);
+        }
+
+        if (response->need_eof()) {
             // This means we should close the connection, usually because
             // the response indicated the "Connection: close" semantic.
             return do_close();
@@ -223,7 +261,8 @@ public:
     {
         //std::cout << "session: do close, Shutdown the connection" << std::endl;
         if constexpr(SSL) {
-            // Perform the SSL shutdown
+            // Perform the SSL shutdown, the client may never answer
+            _socket.expires_after(_router.timeout());
             _stream.async_shutdown(
                 [me = this->shared_from_this()](auto ec){
                     me->on_ssl_shutdown(ec);
@@ -231,7 +270,7 @@ public:
         } else {
             // Send a TCP shutdown
             boost::system::error_code ec;
-            _socket.shutdown(asio::ip::tcp::socket::shutdown_send, ec);
+            _socket.socket().shutdown(asio::ip::tcp::socket::shutdown_send, ec);
             _socket.close();
         }
     }
@@ -247,11 +286,16 @@ public:
     }
 
 private:
+    // Size of the parts of a response, the timeout applies to each one
+    static constexpr std::size_t write_size_limit = 64 * 1024;
+
     stream_type _stream = {};
     socket_type _socket;
     beast::flat_buffer  _buffer;
     beauty::request     _request;
     std::unique_ptr<beast::http::request_parser<beast::http::string_body>> _request_parser;
+    std::optional<beast::http::response_serializer<beast::http::string_body>> _response_serializer;
+    std::chrono::steady_clock::duration _body_timeout{}; // Depends on the route
     bool _is_websocket = false;
 
     const beauty::router& _router;
@@ -267,7 +311,7 @@ private:
         // use the non-throwing overload, an exception here would escape
         // from io_context::run()
         boost::system::error_code ec;
-        auto remote_ep = _socket.remote_endpoint(ec);
+        auto remote_ep = _socket.socket().remote_endpoint(ec);
         if (ec) {
             fail(ec, "remote_endpoint");
             return nullptr; // No response, the session ends
@@ -288,7 +332,9 @@ private:
                 // Match will update parameters request from the URL
                 try {
                     if (_is_websocket) {
-                        // Create a websocket session, and transferring ownership
+                        // Create a websocket session, and transferring ownership.
+                        // It has its own timeouts.
+                        _socket.expires_never();
                         if constexpr(SSL) {
                             std::make_shared<basic_websocket_session<stream_type>>(
                                 std::move(_stream), route)->run(_request);

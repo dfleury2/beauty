@@ -5,6 +5,7 @@
 
 #include <boost/beast.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <string_view>
 
@@ -30,14 +31,28 @@ public:
     // Body limit of the route matching this request target
     [[nodiscard]] std::uint64_t body_limit(beast::http::verb v, std::string_view target) const noexcept;
 
+    // Maximum time to wait for the client, see server::timeout()
+    [[nodiscard]] std::chrono::steady_clock::duration timeout() const noexcept { return _timeout; }
+    void timeout(std::chrono::steady_clock::duration duration) noexcept { _timeout = duration; }
+
+    // Timeout of the route matching this request target
+    [[nodiscard]] std::chrono::steady_clock::duration
+    timeout(beast::http::verb v, std::string_view target) const noexcept;
+
     routes::const_iterator begin() const noexcept { return _routes.begin(); }
     routes::const_iterator end() const noexcept { return _routes.end(); }
 
 private:
+    // Same order as the request handling: the first matching route is the one called
+    [[nodiscard]] const route* find_route(beast::http::verb v, std::string_view target) const noexcept;
+
+private:
     static constexpr std::uint64_t default_body_limit = 10 * 1024 * 1024; // 10 MiB
+    static constexpr auto default_timeout = std::chrono::seconds(60);
 
     routes      _routes;
     std::uint64_t _body_limit{default_body_limit};
+    std::chrono::steady_clock::duration _timeout{default_timeout};
 };
 
 }

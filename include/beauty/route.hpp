@@ -7,6 +7,7 @@
 #include <beauty/websocket_handler.hpp>
 #include <beauty/export.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -58,6 +59,11 @@ public:
     [[nodiscard]] const std::optional<std::uint64_t>& body_limit() const noexcept { return _body_limit; }
     void body_limit(const std::optional<std::uint64_t>& limit) { _body_limit = limit; }
 
+    // Maximum time between two parts of a body, the router timeout is used if empty
+    [[nodiscard]] const std::optional<std::chrono::steady_clock::duration>& timeout() const noexcept
+    { return _timeout; }
+    void timeout(const std::optional<std::chrono::steady_clock::duration>& duration) { _timeout = duration; }
+
 private:
     void extract_route_info();
     void update_route_info(const beauty::route_info& route_info);
@@ -71,6 +77,7 @@ private:
     ws_handler  _ws_handler;
     beauty::route_info  _route_info;
     std::optional<std::uint64_t> _body_limit;
+    std::optional<std::chrono::steady_clock::duration> _timeout;
 };
 
 }

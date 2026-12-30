@@ -59,7 +59,7 @@ public:
         // handshake starts. Do not let endpoint lookup throw through
         // io_context::run().
         boost::system::error_code ec;
-        auto& socket = beast::get_lowest_layer(_websocket);
+        auto& socket = tcp_socket(beast::get_lowest_layer(_websocket));
         _ws_context.remote_endpoint = socket.remote_endpoint(ec);
         if (ec) {
             return fail(ec, "remote_endpoint");
@@ -110,6 +110,9 @@ private:
     std::deque<message> _queue; // Only accessed from the stream strand
 
 private:
+    static asio::ip::tcp::socket& tcp_socket(asio::ip::tcp::socket& socket) { return socket; }
+    static asio::ip::tcp::socket& tcp_socket(beast::tcp_stream& stream) { return stream.socket(); }
+
     void on_accept(beast::error_code ec)
     {
         if (ec) {

@@ -239,6 +239,47 @@ TEST_CASE("HTTPS asynchronous requests to several hosts")
 }
 
 // --------------------------------------------------------------------------
+// A client which does not follow the TLS protocol must not keep its connection
+// --------------------------------------------------------------------------
+TEST_CASE("Inactive TLS connections are closed")
+{
+    constexpr auto server_timeout = std::chrono::milliseconds(300);
+    constexpr auto max_duration = std::chrono::seconds(3);
+
+    beauty::application server_app(make_certificates());
+    beauty::server server(server_app);
+    server.timeout(server_timeout);
+    server.add_route("/").get([](const beauty::request&, beauty::response& response) {
+        response.body() = "alive";
+    });
+    server.listen(0, "127.0.0.1");
+
+    asio::io_context client_ioc;
+    asio::ssl::context client_context{asio::ssl::context::tls_client};
+    asio::ssl::stream<asio::ip::tcp::socket> client(client_ioc, client_context);
+    auto& socket = client.next_layer();
+    socket.connect(asio::ip::tcp::endpoint(
+        asio::ip::make_address("127.0.0.1"), server.endpoint().port()));
+
+    SUBCASE("No handshake") {
+    }
+
+    SUBCASE("No answer to the TLS shutdown") {
+        client.handshake(asio::ssl::stream_base::client);
+        asio::write(client, asio::buffer(
+            std::string("GET / HTTP/1.1\r\nHost: beauty\r\nConnection: close\r\n\r\n")));
+    }
+
+    // Read the raw bytes until the server closes the connection
+    bool is_closed = false;
+    std::string received;
+    asio::async_read(socket, asio::dynamic_buffer(received),
+        [&is_closed](boost::system::error_code, std::size_t) { is_closed = true; });
+    client_ioc.run_for(max_duration);
+    CHECK(is_closed);
+}
+
+// --------------------------------------------------------------------------
 // A new connection needs a new TLS session, whatever the reason why the
 // previous one has been closed
 // --------------------------------------------------------------------------
