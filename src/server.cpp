@@ -21,6 +21,17 @@ server::~server()
 }
 
 // --------------------------------------------------------------------------
+server::server_route&
+server::server_route::add_route(beast::http::verb verb, const server_route_info& info, route_cb&& cb)
+{
+    beauty::route route(_path, info.route_info, std::move(cb));
+    route.body_limit(info.body_limit);
+    _server._router.add_route(verb, std::move(route));
+
+    return *this;
+}
+
+// --------------------------------------------------------------------------
 void
 server::listen(int port, const std::string& address)
 {

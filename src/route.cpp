@@ -4,6 +4,19 @@
 #include <algorithm>
 #include <string_view>
 
+namespace {
+// Path segment starting at this position, which moves to the next segment
+std::string_view
+next_segment(std::string_view path, std::size_t& position)
+{
+    const auto end = std::min(path.find('/', position), path.size());
+    const auto segment = path.substr(position, end - position);
+    position = end + 1;
+
+    return segment;
+}
+}
+
 namespace beauty {
 // --------------------------------------------------------------------------
 route::route(const std::string& path, route_cb&& cb) :
@@ -88,47 +101,49 @@ route::update_route_info(const beauty::route_info& route_info)
 
 // --------------------------------------------------------------------------
 bool
-route::match(beauty::request& req, bool is_websocket) const noexcept
+route::match(std::string_view target, bool is_websocket) const noexcept
 {
     if (_is_websocket != is_websocket) {
         return false;
     }
 
-    // Separate the path from the query string
-    const std::string_view target{req.target().data(), req.target().size()};
-    const auto query_position = target.find('?');
-    const auto path = target.substr(0, query_position);
+    const auto path = target.substr(0, target.find('?'));
 
+    // Compare the segments, the path must have exactly the same number of them.
     // Walk through the path without splitting it: this is done for each route tried
     std::size_t position = 0;
-    const auto next_segment = [&path, &position] {
-        const auto end = std::min(path.find('/', position), path.size());
-        const auto request_segment = path.substr(position, end - position);
-        position = end + 1;
-
-        return request_segment;
-    };
-
-    // Compare the segments, the path must have exactly the same number of them
     for (const auto& segment : _segments) {
         if (position > path.size()) {
             return false;
         }
 
-        const auto request_segment = next_segment();
+        const auto request_segment = next_segment(path, position);
         if (segment[0] != ':' && segment != request_segment) {
             return false;
         }
     }
-    if (position <= path.size()) {
+
+    return position > path.size();
+}
+
+// --------------------------------------------------------------------------
+bool
+route::match(beauty::request& req, bool is_websocket) const noexcept
+{
+    const std::string_view target{req.target().data(), req.target().size()};
+    if (!match(target, is_websocket)) {
         return false;
     }
 
+    // Separate the path from the query string
+    const auto query_position = target.find('?');
+    const auto path = target.substr(0, query_position);
+
     // The route matches, extract the path parameters
     attributes attrs;
-    position = 0;
+    std::size_t position = 0;
     for (const auto& segment : _segments) {
-        const auto request_segment = next_segment();
+        const auto request_segment = next_segment(path, position);
         if (segment[0] == ':') {
             attrs.insert(segment.substr(1), std::string(request_segment));
         }

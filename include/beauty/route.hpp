@@ -7,8 +7,11 @@
 #include <beauty/websocket_handler.hpp>
 #include <beauty/export.hpp>
 
+#include <cstdint>
+#include <optional>
 #include <vector>
 #include <string>
+#include <string_view>
 #include <functional>
 #include <memory>
 
@@ -29,6 +32,9 @@ public:
 
     bool match(beauty::request& req, bool is_websocket = false) const noexcept;
 
+    // Compare only the path of the request target, without extracting the attributes
+    [[nodiscard]] bool match(std::string_view target, bool is_websocket = false) const noexcept;
+
     void execute(const beauty::request& req, beauty::response& res) const {
         _cb(req, res);
     }
@@ -48,6 +54,10 @@ public:
     [[nodiscard]] const std::vector<std::string>& segments() const noexcept { return _segments; }
     [[nodiscard]] const beauty::route_info& route_info() const noexcept { return _route_info; }
 
+    // Maximum size of the request body in bytes, the router limit is used if empty
+    [[nodiscard]] const std::optional<std::uint64_t>& body_limit() const noexcept { return _body_limit; }
+    void body_limit(const std::optional<std::uint64_t>& limit) { _body_limit = limit; }
+
 private:
     void extract_route_info();
     void update_route_info(const beauty::route_info& route_info);
@@ -60,6 +70,7 @@ private:
     bool        _is_websocket{false};
     ws_handler  _ws_handler;
     beauty::route_info  _route_info;
+    std::optional<std::uint64_t> _body_limit;
 };
 
 }

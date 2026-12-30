@@ -23,6 +23,7 @@ struct BigRequestResponseFixture
     BigRequestResponseFixture()
     {
         server.concurrency(2);  // 2 threads are needed here because of synchronous get
+        server.body_limit(sizes.back());
         server.post("/query", [](const beauty::request& req, beauty::response& res) {
             auto size = req.a("size").as_integer();
 

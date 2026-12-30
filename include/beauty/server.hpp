@@ -8,10 +8,22 @@
 #include <beauty/swagger.hpp>
 #include <beauty/export.hpp>
 
+#include <cstdint>
+#include <optional>
 #include <string>
 
 namespace beauty
 {
+// --------------------------------------------------------------------------
+// Settings of a server route, with its optional swagger description
+// --------------------------------------------------------------------------
+struct server_route_info {
+    // Maximum size of the request body in bytes, server::body_limit() if empty
+    std::optional<std::uint64_t> body_limit;
+
+    beauty::route_info route_info;
+};
+
 // --------------------------------------------------------------------------
 class BEAUTY_EXPORT server
 {
@@ -27,29 +39,44 @@ public:
         server_route& get(route_cb&& cb) { _server.get(_path, std::move(cb)); return *this; };
         server_route& get(const route_info& route_info, route_cb&& cb)
         {  _server.get(_path, route_info, std::move(cb)); return *this; }
+        server_route& get(const server_route_info& info, route_cb&& cb)
+        { return add_route(beast::http::verb::get, info, std::move(cb)); }
 
         server_route& put(route_cb&& cb) { _server.put(_path, std::move(cb)); return *this; };
         server_route& put(const route_info& route_info, route_cb&& cb)
         {  _server.put(_path, route_info, std::move(cb)); return *this; }
+        server_route& put(const server_route_info& info, route_cb&& cb)
+        { return add_route(beast::http::verb::put, info, std::move(cb)); }
 
         server_route& post(route_cb&& cb) { _server.post(_path, std::move(cb)); return *this; };
         server_route& post(const route_info& route_info, route_cb&& cb)
         {  _server.post(_path, route_info, std::move(cb)); return *this; }
+        server_route& post(const server_route_info& info, route_cb&& cb)
+        { return add_route(beast::http::verb::post, info, std::move(cb)); }
 
         server_route& patch(route_cb&& cb) { _server.patch(_path, std::move(cb)); return *this; };
         server_route& patch(const route_info& route_info, route_cb&& cb)
         {  _server.patch(_path, route_info, std::move(cb)); return *this; }
+        server_route& patch(const server_route_info& info, route_cb&& cb)
+        { return add_route(beast::http::verb::patch, info, std::move(cb)); }
 
         server_route& options(route_cb&& cb) { _server.options(_path, std::move(cb)); return *this; };
         server_route& options(const route_info& route_info, route_cb&& cb)
         {  _server.options(_path, route_info, std::move(cb)); return *this; }
+        server_route& options(const server_route_info& info, route_cb&& cb)
+        { return add_route(beast::http::verb::options, info, std::move(cb)); }
 
         server_route& del(route_cb&& cb) { _server.del(_path, std::move(cb)); return *this; };
         server_route& del(const route_info& route_info, route_cb&& cb)
         {  _server.del(_path, route_info, std::move(cb)); return *this; }
+        server_route& del(const server_route_info& info, route_cb&& cb)
+        { return add_route(beast::http::verb::delete_, info, std::move(cb)); }
 
         // Websocket
         server_route& ws(ws_handler&& handler) { _server.ws(_path, std::move(handler)); return *this;}
+
+    private:
+        server_route& add_route(beast::http::verb verb, const server_route_info& info, route_cb&& cb);
 
     private:
         server& _server;
@@ -73,6 +100,10 @@ public:
     server& operator=(server&&) = delete;
 
     server& concurrency(int concurrency) { _concurrency = concurrency; return *this; }
+
+    // Maximum size of the request bodies in bytes, for the routes without their own limit.
+    // Must be called before listen().
+    server& body_limit(std::uint64_t limit) { _router.body_limit(limit); return *this; }
 
     server_route add_route(const std::string& path) { return {*this, path}; }
 

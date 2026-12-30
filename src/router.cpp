@@ -29,4 +29,23 @@ router::add_route(beast::http::verb v, route&& r)
             });
 }
 
+// --------------------------------------------------------------------------
+std::uint64_t
+router::body_limit(beast::http::verb v, std::string_view target) const noexcept
+{
+    const auto found_method = _routes.find(v);
+    if (found_method == _routes.end()) {
+        return _body_limit;
+    }
+
+    // Same order as the request handling: the first matching route is the one called
+    for (const auto& route : found_method->second) {
+        if (route.match(target)) {
+            return route.body_limit().value_or(_body_limit);
+        }
+    }
+
+    return _body_limit;
+}
+
 }

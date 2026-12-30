@@ -15,6 +15,7 @@
 #endif
 
 #include <string>
+#include <string_view>
 #include <memory>
 #include <type_traits>
 
@@ -86,9 +87,53 @@ public:
         //std::cout << "session: do read" << std::endl;
         // Make a new request_parser before reading
         _request_parser = std::make_unique<beast::http::request_parser<beast::http::string_body>>();
-        _request_parser->body_limit(1024 * 1024 * 1024); // 1Go..
+        _request_parser->body_limit(boost::none); // Depends on the route, set once the header is read
 
-        // Read a full request (only if on _stream/_socket)
+        // Read the request header (only if on _stream/_socket)
+        if constexpr(SSL) {
+            beast::http::async_read_header(_stream, _buffer, *_request_parser,
+                [me = this->shared_from_this()](auto ec, auto bytes_transferred) {
+                    me->on_read_header(ec, bytes_transferred);
+                });
+        } else {
+            beast::http::async_read_header(_socket, _buffer, *_request_parser,
+                [me = this->shared_from_this()](auto ec, auto bytes_transferred) {
+                    me->on_read_header(ec, bytes_transferred);
+                });
+        }
+    }
+
+    void on_read_header(boost::system::error_code ec, std::size_t /* bytes_transferred */ )
+    {
+        // This means they closed the connection
+        if (ec == beast::http::error::end_of_stream) {
+            return do_close();
+        }
+
+        if (ec) {
+            return fail(ec, "read header");
+        }
+
+        // Apply the body limit of the route, only when a body is expected
+        if (!_request_parser->is_done()) {
+            const auto& header = _request_parser->get();
+            const std::string_view target{header.target().data(), header.target().size()};
+            const auto body_limit = _router.body_limit(header.method(), target);
+            _request_parser->body_limit(body_limit);
+
+            // Beast checks the announced size only while parsing the header
+            const auto announced_size = _request_parser->content_length();
+            if (announced_size && *announced_size > body_limit) {
+                return fail(beast::http::error::body_limit, "read");
+            }
+        }
+
+        do_read_body();
+    }
+
+    void do_read_body()
+    {
+        // Read the rest of the request (only if on _stream/_socket)
         if constexpr(SSL) {
             beast::http::async_read(_stream, _buffer, *_request_parser,
                 [me = this->shared_from_this()](auto ec, auto bytes_transferred) {
