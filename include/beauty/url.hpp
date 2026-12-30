@@ -23,6 +23,9 @@ class BEAUTY_EXPORT url
 public:
     url() = default;
     explicit url(std::string u);
+
+    // The parts are views on the full url: a copy needs its own ones
+    url(const url& other) { *this = other; }
     url& operator=(const url& other);
 
     std::string_view scheme_view() const { return _scheme; }

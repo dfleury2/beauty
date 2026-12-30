@@ -209,44 +209,47 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
         }
 
         _url = beauty::url(url);
+        const auto server_key = _url.host() + ":" + std::string(_url.port_view());
 
         if (_url.is_https()) {
 #if BEAUTY_ENABLE_OPENSSL
-            if (!_session_https) {
-                // Create the session on first call...
-                _session_https = std::make_shared<session_client_https>(
+            auto& session = _sessions_https[server_key];
+            if (!session) {
+                // Create the session on first call to this server...
+                session = std::make_shared<session_client_https>(
                         _app.ioc(), _app.ssl_context());
             }
 
-            _session_https->run(std::move(req), _url, d, std::move(cb));
+            session->run(std::move(req), _url, d, std::move(cb));
 #else
             throw std::runtime_error("OpenSSL is not activated");
 #endif
         }
         else {
-            if (!_session_http) {
-                // Create the session on first call...
-                _session_http = std::make_shared<session_client_http>(
+            auto& session = _sessions_http[server_key];
+            if (!session) {
+                // Create the session on first call to this server...
+                session = std::make_shared<session_client_http>(
                         _app.ioc());
             }
 
-            _session_http->run(std::move(req), _url, d, std::move(cb));
+            session->run(std::move(req), _url, d, std::move(cb));
         }
     }
     catch(const boost::system::system_error& ex) {
         cb(ex.code(), {});
 #if BEAUTY_ENABLE_OPENSSL
-        _session_https.reset();
+        _sessions_https.clear();
 #endif
-        _session_http.reset();
+        _sessions_http.clear();
     }
     catch(const std::exception&) {
         cb(boost::system::error_code(boost::system::errc::bad_address,
                 boost::system::system_category()), {});
 #if BEAUTY_ENABLE_OPENSSL
-        _session_https.reset();
+        _sessions_https.clear();
 #endif
-        _session_http.reset();
+        _sessions_http.clear();
     }
 }
 

@@ -16,6 +16,9 @@
 
 #include <iostream>
 #include <functional>
+#include <map>
+#include <memory>
+#include <string>
 
 namespace asio = boost::asio;
 namespace beast = boost::beast;
@@ -236,9 +239,10 @@ private:
     url             _url;
 
     // Waiting for some improvements...no more double shared_ptr
-    std::shared_ptr<session_client_http> _session_http;
+    // One connection by server, the key is "host:port"
+    std::map<std::string, std::shared_ptr<session_client_http>> _sessions_http;
 #if BEAUTY_ENABLE_OPENSSL
-    std::shared_ptr<session_client_https> _session_https;
+    std::map<std::string, std::shared_ptr<session_client_https>> _sessions_https;
 #endif
 
     // Websocket management

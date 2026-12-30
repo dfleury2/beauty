@@ -191,4 +191,49 @@ TEST_CASE("WebSocket over TLS")
     CHECK(session_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
 }
 
+// --------------------------------------------------------------------------
+TEST_CASE("HTTPS asynchronous requests to several hosts")
+{
+    constexpr auto timeout = std::chrono::seconds(5);
+
+    const auto make_certificates = [] {
+        beauty::certificates certificates;
+        certificates.certificat_chain = read_certificate_file("certificat.pem");
+        certificates.private_key = read_certificate_file("private_key.pem");
+
+        return certificates;
+    };
+
+    beauty::application first_app(make_certificates());
+    beauty::server first_server(first_app);
+    first_server.add_route("/").get([](const beauty::request&, beauty::response& res) {
+        res.body() = "first";
+    });
+    first_server.listen(0, "127.0.0.1");
+
+    beauty::application second_app(make_certificates());
+    beauty::server second_server(second_app);
+    second_server.add_route("/").get([](const beauty::request&, beauty::response& res) {
+        res.body() = "second";
+    });
+    second_server.listen(0, "127.0.0.1");
+
+    // The same client is used for both servers
+    beauty::application client_app;
+    beauty::client client(client_app);
+    const auto get = [&client, timeout](const beauty::server& server) {
+        std::promise<std::string> body;
+        client.get_before(timeout, "https://127.0.0.1:" + std::to_string(server.port()) + "/",
+            [&body](boost::system::error_code ec, beauty::response&& response) {
+                body.set_value(ec ? ec.message() : response.body());
+            });
+
+        return body.get_future().get();
+    };
+
+    CHECK_EQ(get(first_server), "first");
+    CHECK_EQ(get(second_server), "second");
+    CHECK_EQ(get(first_server), "first");
+}
+
 #endif
