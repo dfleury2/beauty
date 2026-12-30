@@ -96,6 +96,9 @@ application::start(int concurrency)
                 catch(const std::exception& ex) {
                     std::cout << "worker error: " << ex.what() << std::endl;
                 }
+                catch(...) {
+                    std::cout << "worker error: unknown exception" << std::endl;
+                }
             }
             --_active_threads;
         });

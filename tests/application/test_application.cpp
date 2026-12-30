@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <stdexcept>
 #include <thread>
 
 // --------------------------------------------------------------------------
@@ -181,4 +182,20 @@ TEST_CASE("The handler calling stop is finished before the application ends")
     }
 
     CHECK(is_handler_finished);
+}
+
+// --------------------------------------------------------------------------
+// The handlers (post, timers, WebSockets...) can throw any type
+// --------------------------------------------------------------------------
+TEST_CASE("The workers survive to the exceptions of the handlers")
+{
+    beauty::application app;
+    std::promise<void> next_handler;
+
+    app.start();
+    app.post([] { throw std::runtime_error("Standard exception"); });
+    app.post([] { throw 42; });
+    app.post([&next_handler] { next_handler.set_value(); });
+
+    CHECK_EQ(next_handler.get_future().wait_for(std::chrono::seconds(2)), std::future_status::ready);
 }

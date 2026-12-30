@@ -4,6 +4,9 @@
 
 #include <boost/beast/http.hpp>
 
+#include <functional>
+#include <utility>
+
 namespace beast = boost::beast;
 
 namespace beauty
@@ -29,7 +32,8 @@ public:
     bool is_postponed() const { return _is_postponed; }
     void postpone() { _is_postponed = true; }
 
-    void done() { _cb(); _cb = []{}; }
+    // The callback is taken first: the response may be destroyed during the call
+    void done() { std::exchange(_cb, []{})(); }
 
     void on_done(std::function<void()>&& cb) {
         _cb = std::move(cb);

@@ -6,6 +6,7 @@
 #include <boost/asio.hpp>
 
 #include <chrono>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -70,4 +71,110 @@ TEST_CASE("Postponed response is written from the session strand")
         server_ioc.run_one_for(poll_period);
     }
     CHECK_GT(client.available(), 0);
+}
+
+// --------------------------------------------------------------------------
+struct PostponedFixture
+{
+    // Send two requests on the same connection, and read until the server closes it
+    std::string get_twice(const std::string& path)
+    {
+        constexpr auto timeout = std::chrono::seconds(2);
+
+        server.listen(0, "127.0.0.1");
+        asio::io_context client_ioc;
+        asio::ip::tcp::socket client(client_ioc);
+        client.connect(asio::ip::tcp::endpoint(
+            asio::ip::make_address("127.0.0.1"), server.endpoint().port()));
+
+        const std::string request = "GET " + path + " HTTP/1.1\r\nHost: beauty\r\n";
+        asio::write(client, asio::buffer(request + "\r\n"));
+        asio::write(client, asio::buffer(request + "Connection: close\r\n\r\n"));
+
+        std::string received;
+        asio::async_read(client, asio::dynamic_buffer(received),
+            [](boost::system::error_code, std::size_t) {});
+        client_ioc.run_for(timeout);
+
+        // Never leave a pending read on the local variables
+        client.close();
+        client_ioc.restart();
+        client_ioc.run();
+
+        return received;
+    }
+
+    static int count(const std::string& received, const std::string& text)
+    {
+        int found_count = 0;
+        for (auto found = received.find(text); found != std::string::npos;
+                found = received.find(text, found + text.size())) {
+            ++found_count;
+        }
+
+        return found_count;
+    }
+
+    beauty::application app;
+    beauty::server server{app};
+};
+
+// --------------------------------------------------------------------------
+// The response may be ready before the end of the route
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(PostponedFixture, "Postponed response completed before the end of the route")
+{
+    SUBCASE("By the route itself") {
+        server.add_route("/").get([](const beauty::request&, beauty::response& response) {
+            response.postpone();
+            response.body() = "completed";
+            response.done();
+        });
+    }
+
+    SUBCASE("By another thread") {
+        server.add_route("/").get([](const beauty::request&, beauty::response& response) {
+            response.postpone();
+            std::thread([&response] {
+                response.body() = "completed";
+                response.done();
+            }).join();
+        });
+    }
+
+    const auto received = get_twice("/");
+
+    CHECK_EQ(count(received, "HTTP/1.1 200"), 2);
+    CHECK_EQ(count(received, "completed"), 2);
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(PostponedFixture, "A response is sent only once")
+{
+    SUBCASE("Completed but not postponed") {
+        server.add_route("/").get([](const beauty::request&, beauty::response& response) {
+            response.done();
+        });
+        CHECK_EQ(count(get_twice("/"), "HTTP/1.1 200"), 2);
+    }
+
+    SUBCASE("Completed twice") {
+        server.add_route("/").get([](const beauty::request&, beauty::response& response) {
+            response.postpone();
+            response.done();
+            response.done();
+        });
+        CHECK_EQ(count(get_twice("/"), "HTTP/1.1 200"), 2);
+    }
+
+    SUBCASE("Completed before an exception") {
+        server.add_route("/").get([](const beauty::request&, beauty::response& response) {
+            response.postpone();
+            response.done();
+            throw std::runtime_error("Too late");
+        });
+        const auto received = get_twice("/");
+        CHECK_EQ(count(received, "HTTP/1.1 500"), 2);
+        CHECK_EQ(count(received, "HTTP/1.1"), 2);
+    }
 }

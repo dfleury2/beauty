@@ -193,11 +193,21 @@ public:
                 do_write(response);
             }
             else {
-                response->on_done([me = this->shared_from_this(), response] {
-                    asio::dispatch(me->_socket.get_executor(), [me, response] { me->do_write(response); });
-                });
+                _postponed_response = response; // Until on_response_done()
             }
         }
+    }
+
+    // Always run after the end of the route, even if the response was completed before
+    void on_response_done(const std::shared_ptr<response>& response)
+    {
+        // Not postponed, already sent, or replaced by an error
+        if (_postponed_response != response) {
+            return;
+        }
+        _postponed_response.reset();
+
+        do_write(response);
     }
 
     void do_write(const std::shared_ptr<response>& response)
@@ -297,6 +307,7 @@ private:
     std::unique_ptr<beast::http::request_parser<beast::http::string_body>> _request_parser;
     std::optional<beast::http::response_serializer<beast::http::string_body>> _response_serializer;
     std::chrono::steady_clock::duration _body_timeout{}; // Depends on the route
+    std::shared_ptr<response> _postponed_response;
     bool _is_websocket = false;
 
     const beauty::router& _router;
@@ -350,6 +361,13 @@ private:
                         res->set(beast::http::field::server, BEAUTY_PROJECT_VERSION);
                         res->keep_alive(_request.keep_alive());
 
+                        // Before the route, which may complete its response at any time
+                        res->on_done([me = this->shared_from_this(), weak_res = std::weak_ptr(res)] {
+                            asio::post(me->_socket.get_executor(), [me, res = weak_res.lock()] {
+                                me->on_response_done(res);
+                            });
+                        });
+
                         route.execute(_request, *res); // Call the route user handler
 
                         return res;
@@ -359,17 +377,26 @@ private:
                     return ex.create_response(_request);
                 }
                 catch(const std::exception& ex) {
-                    // Without the values sent by the client
-                    std::cerr << _request.method_string() << " " << route.path() << ": "
-                              << ex.what() << "\n";
-
-                    const char* message = _router.expose_exceptions() ? ex.what() : "Internal server error";
-                    return helper::server_error(_request, message);
+                    return handle_exception(route, ex.what());
+                }
+                catch(...) {
+                    return handle_exception(route, "Unknown exception");
                 }
             }
         }
 
         return helper::not_found(_request);
+    }
+
+    std::shared_ptr<response>
+    handle_exception(const beauty::route& route, const char* what) const
+    {
+        // Without the values sent by the client
+        std::cerr << _request.method_string() << " " << route.path() << ": " << what << "\n";
+
+        const char* message = _router.expose_exceptions() ? what : "Internal server error";
+
+        return helper::server_error(_request, message);
     }
 };
 

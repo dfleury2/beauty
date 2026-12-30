@@ -84,3 +84,16 @@ TEST_CASE_FIXTURE(RouteExceptionFixture, "A beauty exception message is always s
     CHECK_EQ(response.result(), beauty::http::status::bad_request);
     CHECK_EQ(response.body(), "The name is missing");
 }
+
+// --------------------------------------------------------------------------
+// Any type can be thrown in C++, it must not stop the program
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(RouteExceptionFixture, "An exception of an unknown type is an internal error")
+{
+    server.add_route("/").get([](const beauty::request&, beauty::response&) { throw 42; });
+
+    const auto response = get("/");
+
+    CHECK_EQ(response.result(), beauty::http::status::internal_server_error);
+    CHECK_NE(errors.find("GET /: "), std::string::npos);
+}
