@@ -196,6 +196,19 @@ application::Instance()
 
 #if BEAUTY_ENABLE_OPENSSL
 // --------------------------------------------------------------------------
+asio::ssl::context
+application::make_ssl_context(asio::ssl::context::method method)
+{
+    asio::ssl::context context{method};
+
+    // Only TLS 1.2 and later, the previous versions are not secure anymore
+    context.set_options(asio::ssl::context::no_sslv2 | asio::ssl::context::no_sslv3
+        | asio::ssl::context::no_tlsv1 | asio::ssl::context::no_tlsv1_1);
+
+    return context;
+}
+
+// --------------------------------------------------------------------------
 asio::ssl::context&
 application::client_ssl_context()
 {

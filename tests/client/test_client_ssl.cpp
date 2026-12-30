@@ -157,6 +157,83 @@ TEST_CASE("HTTPS client sends its own certificate")
     }
 }
 
+// --------------------------------------------------------------------------
+// A peer, outside of beauty, which only knows one TLS version
+// --------------------------------------------------------------------------
+static void
+use_only_tls_version(asio::ssl::context& context, int version)
+{
+    SSL_CTX_set_min_proto_version(context.native_handle(), version);
+    SSL_CTX_set_max_proto_version(context.native_handle(), version);
+
+    // OpenSSL 3 needs it for the versions before TLS 1.2
+    SSL_CTX_set_cipher_list(context.native_handle(), "DEFAULT:@SECLEVEL=0");
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("TLS versions accepted by the server")
+{
+    beauty::application server_app(make_localhost_certificates());
+    beauty::server server(server_app);
+    server.listen(0, "127.0.0.1");
+
+    const auto is_accepted = [&server](int version) {
+        asio::io_context ioc;
+        asio::ssl::context context{asio::ssl::context::tls_client};
+        use_only_tls_version(context, version);
+        asio::ssl::stream<asio::ip::tcp::socket> stream(ioc, context);
+        stream.next_layer().connect(asio::ip::tcp::endpoint(
+            asio::ip::make_address("127.0.0.1"), server.endpoint().port()));
+
+        boost::system::error_code ec;
+        stream.handshake(asio::ssl::stream_base::client, ec);
+
+        return !ec;
+    };
+
+    CHECK(is_accepted(TLS1_3_VERSION));
+    CHECK(is_accepted(TLS1_2_VERSION));
+    CHECK_FALSE(is_accepted(TLS1_1_VERSION));
+    CHECK_FALSE(is_accepted(TLS1_VERSION));
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("TLS versions accepted by the client")
+{
+    const auto is_accepted = [](int version) {
+        constexpr auto timeout = std::chrono::seconds(5);
+
+        asio::io_context ioc;
+        asio::ssl::context context{asio::ssl::context::tls_server};
+        use_only_tls_version(context, version);
+        context.use_certificate_chain_file(certificate_path("localhost.pem"));
+        context.use_private_key_file(certificate_path("localhost_key.pem"), asio::ssl::context::pem);
+        asio::ip::tcp::acceptor acceptor(ioc, asio::ip::tcp::endpoint(
+            asio::ip::make_address("127.0.0.1"), 0));
+
+        // The connection is closed after the handshake, there is no response
+        auto handshake_result = std::async(std::launch::async, [&] {
+            asio::ssl::stream<asio::ip::tcp::socket> stream(acceptor.accept(), context);
+            boost::system::error_code ec;
+            stream.handshake(asio::ssl::stream_base::server, ec);
+
+            return ec;
+        });
+
+        beauty::application client_app;
+        client_app.client_ssl_context().set_verify_mode(asio::ssl::verify_none);
+        beauty::client(client_app).get_before(timeout,
+            "https://127.0.0.1:" + std::to_string(acceptor.local_endpoint().port()) + "/");
+
+        return !handshake_result.get();
+    };
+
+    CHECK(is_accepted(TLS1_3_VERSION));
+    CHECK(is_accepted(TLS1_2_VERSION));
+    CHECK_FALSE(is_accepted(TLS1_1_VERSION));
+    CHECK_FALSE(is_accepted(TLS1_VERSION));
+}
+
 #if defined(_WIN32)
 // --------------------------------------------------------------------------
 // OpenSSL does not use the Windows certificates by itself

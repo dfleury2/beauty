@@ -99,8 +99,10 @@ private:
     asio::io_context*           _ioc_external{nullptr};
     asio::executor_work_guard<asio::io_context::executor_type> _work;
 #if BEAUTY_ENABLE_OPENSSL
-    asio::ssl::context          _ssl_context{asio::ssl::context::tlsv12};
-    asio::ssl::context          _client_ssl_context{asio::ssl::context::tlsv12};
+    static asio::ssl::context make_ssl_context(asio::ssl::context::method method);
+
+    asio::ssl::context          _ssl_context{make_ssl_context(asio::ssl::context::tls_server)};
+    asio::ssl::context          _client_ssl_context{make_ssl_context(asio::ssl::context::tls_client)};
     std::once_flag              _client_ssl_context_flag; // Initialized when needed
     void load_certificates(asio::ssl::context& context);
     std::optional<certificates> _certificates;
