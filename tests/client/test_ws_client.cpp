@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <future>
+#include <optional>
 #include <string>
 
 // --------------------------------------------------------------------------
@@ -73,4 +74,129 @@ TEST_CASE("Websocket client - connection from an already used client")
     if (is_first_used) {
         CHECK(first_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
     }
+}
+
+// --------------------------------------------------------------------------
+// Reads the opening request of a WebSocket client, then closes the connection
+// --------------------------------------------------------------------------
+struct HandshakeServer
+{
+    using request = beast::http::request<beast::http::empty_body>;
+
+    explicit HandshakeServer(const std::string& address) :
+            acceptor(ioc, {asio::ip::make_address(address), 0})
+    {}
+
+    std::string port() const { return std::to_string(acceptor.local_endpoint().port()); }
+
+    // Empty request if the client did not send it in time
+    request receive(const std::string& url)
+    {
+        constexpr auto timeout = std::chrono::seconds(2);
+
+        request handshake;
+        beast::flat_buffer buffer;
+        asio::ip::tcp::socket socket(ioc);
+        acceptor.async_accept(socket, [&](boost::system::error_code accept_ec) {
+            REQUIRE_FALSE(accept_ec);
+            beast::http::async_read(socket, buffer, handshake,
+                [](boost::system::error_code read_ec, std::size_t) { CHECK_FALSE(read_ec); });
+        });
+
+        beauty::application client_app;
+        beauty::client client(client_app);
+        client.ws(url, {});
+        ioc.run_for(timeout);
+
+        // Never leave a pending operation on the local variables
+        if (!ioc.stopped()) {
+            acceptor.close();
+            socket.close();
+            ioc.run();
+        }
+
+        return handshake;
+    }
+
+    asio::io_context ioc;
+    asio::ip::tcp::acceptor acceptor;
+};
+
+// --------------------------------------------------------------------------
+TEST_CASE("Websocket client - opening request")
+{
+    SUBCASE("Path and query string") {
+        HandshakeServer server("127.0.0.1");
+        const auto host = "127.0.0.1:" + server.port();
+
+        const auto handshake = server.receive("ws://" + host + "/chat?token=abc&room=1");
+
+        CHECK_EQ(std::string(handshake.target()), "/chat?token=abc&room=1");
+        CHECK_EQ(std::string(handshake[beast::http::field::host]), host);
+    }
+
+    SUBCASE("Query string without path") {
+        HandshakeServer server("127.0.0.1");
+
+        const auto handshake = server.receive("ws://127.0.0.1:" + server.port() + "/?token=abc");
+
+        CHECK_EQ(std::string(handshake.target()), "/?token=abc");
+    }
+
+    SUBCASE("IPv6 address") {
+        // Not available on every computer
+        std::optional<HandshakeServer> server;
+        try {
+            server.emplace("::1");
+        }
+        catch (const boost::system::system_error& ex) {
+            MESSAGE("IPv6 is not available: ", ex.what());
+            return;
+        }
+        const auto host = "[::1]:" + server->port();
+
+        const auto handshake = server->receive("ws://" + host + "/chat");
+
+        CHECK_EQ(std::string(handshake[beast::http::field::host]), host);
+    }
+}
+
+// --------------------------------------------------------------------------
+// As on the server side, the context contains the whole target
+// --------------------------------------------------------------------------
+TEST_CASE("Websocket client - query string received by the server")
+{
+    constexpr auto timeout = std::chrono::seconds(2);
+
+    beauty::application server_app;
+    beauty::server server(server_app);
+    std::promise<std::string> received_token;
+    std::promise<void> disconnected;
+    beauty::ws_handler route_handler;
+    route_handler.on_connect = [&](const beauty::ws_context& context) {
+        received_token.set_value(context.attributes["token"].as_string());
+    };
+    route_handler.on_disconnect = [&](const beauty::ws_context&) { disconnected.set_value(); };
+    server.add_route("/chat/:room").ws(std::move(route_handler));
+    server.listen(0, "127.0.0.1");
+
+    {
+        beauty::application client_app;
+        beauty::client client(client_app);
+        std::promise<std::string> connected;
+        beauty::ws_handler handler;
+        handler.on_connect = [&](const beauty::ws_context& context) { connected.set_value(context.target); };
+        client.ws("ws://127.0.0.1:" + std::to_string(server.port()) + "/chat/1?token=abc", std::move(handler));
+
+        auto target = connected.get_future();
+        REQUIRE(target.wait_for(timeout) == std::future_status::ready);
+        CHECK_EQ(target.get(), "/chat/1?token=abc");
+
+        auto token = received_token.get_future();
+        REQUIRE(token.wait_for(timeout) == std::future_status::ready);
+        CHECK_EQ(token.get(), "abc");
+    }
+
+    // The server session uses the routes: wait for its end before destroying the server
+    CHECK(disconnected.get_future().wait_for(timeout) == std::future_status::ready);
 }

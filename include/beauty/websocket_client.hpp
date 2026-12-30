@@ -70,12 +70,12 @@ private:
         // Make the connection on the IP address we get from a lookup
         beast::get_lowest_layer(_websocket).async_connect(
                 results,
-                [me = this->shared_from_this()](auto ec, asio::ip::tcp::resolver::results_type::endpoint_type ep) {
-                    me->on_connect(ec, ep);
+                [me = this->shared_from_this()](auto ec, const asio::ip::tcp::resolver::results_type::endpoint_type&) {
+                    me->on_connect(ec);
                 });
     }
 
-    void on_connect(beast::error_code ec, asio::ip::tcp::resolver::results_type::endpoint_type ep) {
+    void on_connect(beast::error_code ec) {
         if (ec) {
             return fail(ec, "connect");
         }
@@ -90,7 +90,7 @@ private:
             return fail(ec, "endpoint");
         }
         _ws_context.uuid = make_uuid();
-        _ws_context.target = _url.path();
+        _ws_context.target = _url.path() + _url.query();
         _ws_context.route_path = _url.path();
         //_ws_context.attributes = _url.query();
         //std::cout << "websocket_client: " << _ws_context.uuid << " - on connect" << std::endl;
@@ -107,10 +107,10 @@ private:
         // Update the host_ string. This will provide the value of the
         // Host HTTP header during the WebSocket handshake.
         // See https://tools.ietf.org/html/rfc7230#section-5.4
-        auto host = _url.host() + ':' + std::to_string(ep.port());
+        const auto host = _url.host_header();
 
         // Perform the websocket handshake
-        _websocket.async_handshake(host, _url.path(),
+        _websocket.async_handshake(host, _ws_context.target,
                 [me = this->shared_from_this()](auto ec) {
                     me->on_handshake(ec);
                 });
