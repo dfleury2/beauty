@@ -6,6 +6,7 @@ add_test_executable(
         test_long_transaction.cpp
         test_postponed_response.cpp
         test_reset_client.cpp
+        test_route_exception.cpp
         test_server.cpp
         test_server_ssl.cpp
         test_timeout.cpp

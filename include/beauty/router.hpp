@@ -35,6 +35,10 @@ public:
     [[nodiscard]] std::chrono::steady_clock::duration timeout() const noexcept { return _timeout; }
     void timeout(std::chrono::steady_clock::duration duration) noexcept { _timeout = duration; }
 
+    // Send the message of the route exceptions, see server::expose_exceptions()
+    [[nodiscard]] bool expose_exceptions() const noexcept { return _expose_exceptions; }
+    void expose_exceptions(bool enabled) noexcept { _expose_exceptions = enabled; }
+
     // Timeout of the route matching this request target
     [[nodiscard]] std::chrono::steady_clock::duration
     timeout(beast::http::verb v, std::string_view target) const noexcept;
@@ -53,6 +57,7 @@ private:
     routes      _routes;
     std::uint64_t _body_limit{default_body_limit};
     std::chrono::steady_clock::duration _timeout{default_timeout};
+    bool        _expose_exceptions{true};
 };
 
 }

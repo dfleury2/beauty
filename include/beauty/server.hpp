@@ -118,6 +118,12 @@ public:
     server& timeout(std::chrono::steady_clock::duration duration)
     { _router.timeout(duration); return *this; }
 
+    // Send the message of the exceptions thrown by the routes to the client, enabled by default.
+    // It may contain internal information (path, SQL request...): should be disabled on a public
+    // server. The message of a beauty::exception is always sent.
+    // Must be called before listen().
+    server& expose_exceptions(bool enabled) { _router.expose_exceptions(enabled); return *this; }
+
     server_route add_route(const std::string& path) { return {*this, path}; }
 
     // Legacy API, should not be used anymore to avoid PATH duplication

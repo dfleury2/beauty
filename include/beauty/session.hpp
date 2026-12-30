@@ -15,6 +15,7 @@
 #endif
 
 #include <chrono>
+#include <iostream>
 #include <string>
 #include <string_view>
 #include <memory>
@@ -358,7 +359,12 @@ private:
                     return ex.create_response(_request);
                 }
                 catch(const std::exception& ex) {
-                    return helper::server_error(_request, ex.what());
+                    // Without the values sent by the client
+                    std::cerr << _request.method_string() << " " << route.path() << ": "
+                              << ex.what() << "\n";
+
+                    const char* message = _router.expose_exceptions() ? ex.what() : "Internal server error";
+                    return helper::server_error(_request, message);
                 }
             }
         }
