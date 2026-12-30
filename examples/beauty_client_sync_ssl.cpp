@@ -52,6 +52,10 @@ int main(int argc, char* argv[])
 
     beauty::client client(std::move(c));
 
+    // The certificate of the example servers is self-signed: never do that with a real server
+    beauty::application::Instance().client_ssl_context().set_verify_mode(
+        boost::asio::ssl::verify_none);
+
     int i = 0;
     for(; i < count; ++i) {
         auto [ec, response] = client.get(url);

@@ -32,6 +32,8 @@ add_library(beauty
     ./session_client.hpp
     ./signal.cpp
     ./swagger.cpp
+    ./system_authorities.cpp
+    ./system_authorities.hpp
     ./timer.cpp
     ./url.cpp
     ./utils.cpp

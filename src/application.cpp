@@ -3,6 +3,8 @@
 #include <beauty/timer.hpp>
 #include <beauty/utils.hpp>
 
+#include "system_authorities.hpp"
+
 #include <boost/asio.hpp>
 
 #include <iostream>
@@ -39,7 +41,7 @@ application::application(certificates&& c) :
         _work(asio::make_work_guard(_ioc)),
         _certificates(std::move(c))
 {
-    load_server_certificates();
+    load_certificates(_ssl_context);
 }
 
 // --------------------------------------------------------------------------
@@ -48,7 +50,7 @@ application::application(asio::io_context& ioc, certificates&& c) :
         _work(asio::make_work_guard(*_ioc_external)),
         _certificates(std::move(c))
 {
-    load_server_certificates();
+    load_certificates(_ssl_context);
 }
 #endif
 
@@ -194,11 +196,28 @@ application::Instance()
 
 #if BEAUTY_ENABLE_OPENSSL
 // --------------------------------------------------------------------------
+asio::ssl::context&
+application::client_ssl_context()
+{
+    std::call_once(_client_ssl_context_flag, [this] {
+        // The servers may ask for the certificate of the client
+        if (_certificates) {
+            load_certificates(_client_ssl_context);
+        }
+
+        load_system_authorities(_client_ssl_context);
+        _client_ssl_context.set_verify_mode(asio::ssl::verify_peer);
+    });
+
+    return _client_ssl_context;
+}
+
+// --------------------------------------------------------------------------
 void
-application::load_server_certificates()
+application::load_certificates(asio::ssl::context& context)
 {
     if (!_certificates->password.empty()) {
-        _ssl_context.set_password_callback(
+        context.set_password_callback(
             [pwd = _certificates->password](std::size_t, asio::ssl::context_base::password_purpose)
             {
                 return pwd;
@@ -210,28 +229,28 @@ application::load_server_certificates()
         options |= asio::ssl::context::single_dh_use;
     }
 
-    _ssl_context.set_options(options);
+    context.set_options(options);
 
     if (!_certificates->certificat_chain.empty()) {
-        _ssl_context.use_certificate_chain(
+        context.use_certificate_chain(
                 asio::buffer(
                         _certificates->certificat_chain.data(),
                         _certificates->certificat_chain.size()));
     }
 
     if (!_certificates->private_key.empty()) {
-        _ssl_context.use_private_key(
+        context.use_private_key(
                 asio::buffer(_certificates->private_key.data(), _certificates->private_key.size()),
                 asio::ssl::context::file_format::pem);
     }
 
     if (!_certificates->temporary_dh.empty()) {
-        _ssl_context.use_tmp_dh(
+        context.use_tmp_dh(
                 asio::buffer(_certificates->temporary_dh.data(), _certificates->temporary_dh.size()));
     }
 
     if (_certificates->certificat_chain.empty() || _certificates->private_key.empty()) {
-        _ssl_context.set_verify_mode(asio::ssl::verify_none);
+        context.set_verify_mode(asio::ssl::verify_none);
     }
 }
 

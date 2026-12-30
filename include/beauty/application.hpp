@@ -60,7 +60,14 @@ public:
     bool is_ioc_owner() const noexcept { return !_ioc_external; }
 
 #if BEAUTY_ENABLE_OPENSSL
+    // Used by the servers
     asio::ssl::context& ssl_context() { return _ssl_context; }
+
+    // Used by the clients: only the servers with a certificate signed by an authority of the
+    // system are accepted. Must be configured before the first request:
+    //  - load_verify_file() to accept another authority, or a self-signed certificate
+    //  - set_verify_mode(asio::ssl::verify_none) to accept any server, without any security
+    asio::ssl::context& client_ssl_context();
 #endif
     bool is_ssl_activated() const {
 #if BEAUTY_ENABLE_OPENSSL
@@ -93,7 +100,9 @@ private:
     asio::executor_work_guard<asio::io_context::executor_type> _work;
 #if BEAUTY_ENABLE_OPENSSL
     asio::ssl::context          _ssl_context{asio::ssl::context::tlsv12};
-    void load_server_certificates();
+    asio::ssl::context          _client_ssl_context{asio::ssl::context::tlsv12};
+    std::once_flag              _client_ssl_context_flag; // Initialized when needed
+    void load_certificates(asio::ssl::context& context);
     std::optional<certificates> _certificates;
 #endif
 

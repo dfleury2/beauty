@@ -164,7 +164,7 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
         if (_url.is_https()) {
 #if BEAUTY_ENABLE_OPENSSL
             session_https = std::make_shared<session_client_https>(ioc,
-                    _app.ssl_context());
+                    _app.client_ssl_context());
 
             session_https->run(std::move(req), _url, d);
 #else
@@ -217,7 +217,7 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
             if (!session) {
                 // Create the session on first call to this server...
                 session = std::make_shared<session_client_https>(
-                        _app.ioc(), _app.ssl_context());
+                        _app.ioc(), _app.client_ssl_context());
             }
 
             session->run(std::move(req), _url, d, std::move(cb));

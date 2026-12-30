@@ -96,6 +96,7 @@ TEST_CASE("HTTPS postponed responses completed from user threads")
     std::vector<std::thread> client_threads;
     for (int client_index = 0; client_index < client_count; ++client_index) {
         client_threads.emplace_back([&] {
+            app.client_ssl_context().set_verify_mode(asio::ssl::verify_none); // Self-signed certificate
             beauty::client client(app);
 
             for (int request_index = 0; request_index < requests_per_client; ++request_index) {
@@ -222,6 +223,7 @@ TEST_CASE("HTTPS asynchronous requests to several hosts")
 
     // The same client is used for both servers
     beauty::application client_app;
+    client_app.client_ssl_context().set_verify_mode(asio::ssl::verify_none); // Self-signed certificate
     beauty::client client(client_app);
     const auto get = [&client, timeout](const beauty::server& server) {
         std::promise<std::string> body;
@@ -302,6 +304,7 @@ TEST_CASE("HTTPS client reconnection")
     server.listen(0, "127.0.0.1");
 
     beauty::application client_app;
+    client_app.client_ssl_context().set_verify_mode(asio::ssl::verify_none); // Self-signed certificate
     beauty::client client(client_app);
     const auto get = [&](const std::string& path, const beauty::duration& duration, bool keep_alive) {
         beauty::request request;

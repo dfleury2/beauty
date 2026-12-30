@@ -4,6 +4,7 @@ set(CLIENT_TEST_SOURCES
     test_client_disconnected.cpp
     test_client_hosts.cpp
     test_client_queue.cpp
+    test_client_ssl.cpp
     test_client_swagger.cpp
     test_ws_client.cpp
 )
@@ -23,4 +24,9 @@ add_test_executable(
     LIBRARIES
         beauty::beauty
         Boost::json
+)
+
+# Certificates used by the HTTPS tests
+target_compile_definitions(tst_client PRIVATE
+    BEAUTY_CLIENT_TEST_CERTIFICATES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/certificates"
 )
