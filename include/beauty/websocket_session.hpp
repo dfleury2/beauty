@@ -9,6 +9,10 @@
 #include <boost/beast/websocket.hpp>
 #include <boost/asio.hpp>
 
+#if BEAUTY_ENABLE_OPENSSL
+#include <boost/beast/websocket/ssl.hpp>
+#endif
+
 #include <iostream>
 #include <memory>
 #include <deque>
@@ -19,17 +23,30 @@ namespace beast = boost::beast;
 namespace beauty {
 
 // --------------------------------------------------------------------------
-// Handles a WebSocket server connection
+// WebSocket server connection, as seen by the user callbacks
 // --------------------------------------------------------------------------
-class websocket_session : public std::enable_shared_from_this<websocket_session> {
+class websocket_session {
 public:
-    // The socket executor must be a strand: it serializes all the session operations
-    explicit websocket_session(asio::ip::tcp::socket&& socket, const beauty::route& route) :
-            _websocket(std::move(socket)),
+    virtual ~websocket_session() = default;
+
+    virtual void send(std::string&& msg, bool binary_mode = false) = 0;
+};
+
+// --------------------------------------------------------------------------
+// Handles a WebSocket server connection, over a TCP socket or a TLS stream
+// --------------------------------------------------------------------------
+template<class Stream>
+class basic_websocket_session :
+        public websocket_session,
+        public std::enable_shared_from_this<basic_websocket_session<Stream>> {
+public:
+    // The stream executor must be a strand: it serializes all the session operations
+    explicit basic_websocket_session(Stream&& stream, const beauty::route& route) :
+            _websocket(std::move(stream)),
             _route(route)
     {}
 
-    ~websocket_session()
+    ~basic_websocket_session() override
     {
         if (!_ws_context.uuid.empty()) {
             _route.disconnect(_ws_context);
@@ -42,7 +59,7 @@ public:
         // handshake starts. Do not let endpoint lookup throw through
         // io_context::run().
         boost::system::error_code ec;
-        auto& socket = _websocket.next_layer().socket();
+        auto& socket = beast::get_lowest_layer(_websocket);
         _ws_context.remote_endpoint = socket.remote_endpoint(ec);
         if (ec) {
             return fail(ec, "remote_endpoint");
@@ -71,7 +88,7 @@ public:
                 });
     }
 
-    void send(std::string&& msg, bool binary_mode = false) {
+    void send(std::string&& msg, bool binary_mode = false) override {
         beast::net::post(
                 _websocket.get_executor(),
                 [me = this->shared_from_this(), str = std::move(msg), binary_mode]() mutable {
@@ -80,7 +97,7 @@ public:
     }
 
 private:
-    beast::websocket::stream<beast::tcp_stream> _websocket;
+    beast::websocket::stream<Stream> _websocket;
     beast::flat_buffer _buffer;
     const beauty::route& _route;
     ws_context  _ws_context;
@@ -90,7 +107,7 @@ private:
         bool binary_mode{false};
     };
 
-    std::deque<message> _queue; // Only accessed from the socket strand
+    std::deque<message> _queue; // Only accessed from the stream strand
 
 private:
     void on_accept(beast::error_code ec)
@@ -99,7 +116,7 @@ private:
             return fail(ec, "accept");
         }
 
-        _ws_context.ws_session = shared_from_this();
+        _ws_context.ws_session = this->shared_from_this();
         _ws_context.uuid = make_uuid();
         //std::cout << "websocket_session: " << _ws_context.uuid << " - on accept" << std::endl;
 

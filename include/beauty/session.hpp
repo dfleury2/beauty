@@ -31,8 +31,12 @@ class session : public std::enable_shared_from_this<session<SSL>>
 {
 public:
     using stream_type = std::conditional_t<SSL,
-            asio::ssl::stream<asio::ip::tcp::socket&>,
+            asio::ssl::stream<asio::ip::tcp::socket>,
             void*>;
+    // The TLS stream owns its socket, to be transferred as a whole to a WebSocket session
+    using socket_type = std::conditional_t<SSL,
+            asio::ip::tcp::socket&,
+            asio::ip::tcp::socket>;
 
 public:
     // The socket executor must be a strand: it serializes all the session operations
@@ -45,8 +49,8 @@ public:
 #if BEAUTY_ENABLE_OPENSSL
     template<bool U = SSL, typename std::enable_if_t<U, int> = 0>
     session(asio::ip::tcp::socket&& socket, const beauty::router& router, asio::ssl::context& ctx) :
-          _socket(std::move(socket)),
-          _stream(_socket, ctx),
+          _stream(std::move(socket), ctx),
+          _socket(_stream.next_layer()),
           _router(router)
     {}
 #endif
@@ -198,8 +202,8 @@ public:
     }
 
 private:
-    asio::ip::tcp::socket _socket;
     stream_type _stream = {};
+    socket_type _socket;
     beast::flat_buffer  _buffer;
     beauty::request     _request;
     std::unique_ptr<beast::http::request_parser<beast::http::string_body>> _request_parser;
@@ -240,7 +244,13 @@ private:
                 try {
                     if (_is_websocket) {
                         // Create a websocket session, and transferring ownership
-                        std::make_shared<websocket_session>(std::move(_socket), route)->run(_request);
+                        if constexpr(SSL) {
+                            std::make_shared<basic_websocket_session<stream_type>>(
+                                std::move(_stream), route)->run(_request);
+                        } else {
+                            std::make_shared<basic_websocket_session<socket_type>>(
+                                std::move(_socket), route)->run(_request);
+                        }
                         return nullptr;
                      }
                     else {

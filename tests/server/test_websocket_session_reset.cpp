@@ -22,7 +22,7 @@ TEST_CASE("WebSocket server session handles a closed socket without escaping io_
         socket.close();
 
         beauty::route route("/ws", beauty::ws_handler{});
-        auto session = std::make_shared<beauty::websocket_session>(
+        auto session = std::make_shared<beauty::basic_websocket_session<asio::ip::tcp::socket>>(
             std::move(socket), route);
         beauty::request request;
 

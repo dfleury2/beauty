@@ -5,8 +5,12 @@
 #include <beauty/application.hpp>
 #include <beauty/client.hpp>
 #include <beauty/server.hpp>
+#include <beauty/websocket_session.hpp>
 
 #include <boost/asio.hpp>
+#include <boost/asio/ssl.hpp>
+#include <boost/beast.hpp>
+#include <boost/beast/websocket/ssl.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -15,11 +19,13 @@
 #include <future>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
 namespace asio = boost::asio;
+namespace beast = boost::beast;
 
 namespace {
 
@@ -103,6 +109,86 @@ TEST_CASE("HTTPS postponed responses completed from user threads")
     user_threads.join();
 
     CHECK_EQ(valid_responses, client_count * requests_per_client);
+}
+
+// --------------------------------------------------------------------------
+// A WebSocket upgrade on a HTTPS server (wss://) must stay inside the TLS
+// connection: the handshake response and the messages have to be encrypted.
+// --------------------------------------------------------------------------
+TEST_CASE("WebSocket over TLS")
+{
+    constexpr auto timeout = std::chrono::seconds(2);
+
+    beauty::certificates certificates;
+    certificates.certificat_chain = read_certificate_file("certificat.pem");
+    certificates.private_key = read_certificate_file("private_key.pem");
+    REQUIRE_FALSE(certificates.certificat_chain.empty());
+    REQUIRE_FALSE(certificates.private_key.empty());
+
+    std::promise<void> session_disconnected;
+
+    beauty::application app(std::move(certificates));
+    beauty::server server(app);
+
+    beauty::ws_handler handler;
+    handler.on_receive = [](const beauty::ws_context& context, const char* data, std::size_t size, bool) {
+        if (auto session = context.ws_session.lock()) {
+            session->send("echo " + std::string(data, size));
+        }
+    };
+    handler.on_disconnect = [&](const beauty::ws_context&) { session_disconnected.set_value(); };
+
+    server.add_route("/ws").ws(std::move(handler));
+    server.listen(0, "127.0.0.1");
+
+    // Every client operation is asynchronous, to be bounded by the timeout
+    asio::io_context client_ioc;
+    boost::system::error_code client_error;
+    const auto on_complete = [&client_error](boost::system::error_code ec, std::size_t = 0) {
+        client_error = ec;
+    };
+    const auto run_operation = [&] {
+        client_error = asio::error::timed_out;
+        client_ioc.restart();
+        client_ioc.run_for(timeout);
+    };
+
+    // Open the TLS connection
+    const asio::ip::tcp::endpoint server_endpoint(
+        asio::ip::make_address("127.0.0.1"), server.endpoint().port());
+
+    asio::ssl::context client_context(asio::ssl::context::tls_client);
+    client_context.set_verify_mode(asio::ssl::verify_none);
+
+    beast::websocket::stream<asio::ssl::stream<asio::ip::tcp::socket>> client(
+        client_ioc, client_context);
+    client.next_layer().next_layer().connect(server_endpoint);
+
+    client.next_layer().async_handshake(asio::ssl::stream_base::client, on_complete);
+    run_operation();
+    REQUIRE_MESSAGE(!client_error, "TLS handshake: ", client_error.message());
+
+    // Upgrade it to WebSocket
+    client.async_handshake("127.0.0.1", "/ws", on_complete);
+    run_operation();
+    CHECK_MESSAGE(!client_error, "WebSocket handshake: ", client_error.message());
+
+    // Exchange a message
+    if (!client_error) {
+        client.async_write(asio::buffer(std::string_view("request")), on_complete);
+        run_operation();
+        CHECK_MESSAGE(!client_error, "write: ", client_error.message());
+
+        beast::flat_buffer reply;
+        client.async_read(reply, on_complete);
+        run_operation();
+        CHECK_MESSAGE(!client_error, "read: ", client_error.message());
+        CHECK_EQ(beast::buffers_to_string(reply.data()), "echo request");
+    }
+
+    // The session uses the server routes: wait for its end before leaving
+    client.next_layer().next_layer().close();
+    CHECK(session_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
 }
 
 #endif
