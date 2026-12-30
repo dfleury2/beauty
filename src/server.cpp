@@ -287,7 +287,13 @@ server::enable_swagger(const char* swagger_entrypoint)
                         {"content", std::move(schemas) }
                     };
                 }                
-                paths[swagger_path(route)].emplace_object()[to_lower(std::string(to_string(verb)))] = std::move(description);
+
+                // A path is described once, with all its verbs
+                auto& path = paths[swagger_path(route)];
+                if (!path.is_object()) {
+                    path.emplace_object();
+                }
+                path.as_object()[to_lower(std::string(to_string(verb)))] = std::move(description);
             }
         }
 

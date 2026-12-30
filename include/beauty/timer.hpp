@@ -34,11 +34,12 @@ public:
     }
 
     void start();
-    void stop() { _timer.cancel(); }
+    void stop();
 
 private:
     void check_application();
     void register_timer();
+    void unregister_timer();
     void rearm();
 
 private:

@@ -181,6 +181,9 @@ TEST_CASE("Stopped timers")
     std::this_thread::sleep_for(130ms);
     CHECK_EQ(call_count, 4);
 
+    // The timer is only present once in the app timers
+    CHECK_EQ(beauty::application::Instance().timers.size(), 1);
+
     // Double stop
     t1->stop();
     t1->stop();
@@ -188,8 +191,8 @@ TEST_CASE("Stopped timers")
     std::this_thread::sleep_for(100ms);
     CHECK_EQ(call_count, 4);
 
-    // The timer is only present once in the app timers
-    CHECK_EQ(beauty::application::Instance().timers.size(), 1);
+    // A stopped timer is not kept by the application
+    CHECK(beauty::application::Instance().timers.empty());
 
     beauty::stop();
 }
@@ -222,8 +225,47 @@ TEST_CASE("Timers started concurrently")
 
     CHECK_EQ(fired_count->load(), timer_count);
 
-    // No registration has been lost
+    // The finished timers are not kept by the application
+    CHECK(beauty::application::Instance().timers.empty());
+
+    // No registration is lost, with timers which cannot fire during the test
+    auto started_count = std::make_shared<std::atomic<std::size_t>>(0);
+    for (std::size_t i = 0; i < timer_count; ++i) {
+        beauty::post([started_count] {
+            beauty::after(1h, [] {});
+            ++*started_count;
+        });
+    }
+    while (*started_count < timer_count && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(10ms);
+    }
+
     CHECK_EQ(beauty::application::Instance().timers.size(), timer_count);
+
+    beauty::stop();
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("A timer can be started again by its own callback")
+{
+    beauty::start();
+
+    int call_count = 0;
+    std::weak_ptr<beauty::timer> weak_timer;
+    std::promise<void> last_call;
+    auto timer = std::make_shared<beauty::timer>(5ms, [&] {
+        if (++call_count < 3) {
+            weak_timer.lock()->start();
+        }
+        else {
+            last_call.set_value();
+        }
+    });
+    weak_timer = timer;
+    timer->start();
+
+    CHECK_EQ(last_call.get_future().wait_for(5s), std::future_status::ready);
+    CHECK(beauty::application::Instance().timers.empty());
 
     beauty::stop();
 }

@@ -38,6 +38,22 @@ TEST_CASE("Target multiple split constructor")
 }
 
 // --------------------------------------------------------------------------
+// Only the first '=' is a separator: usual in base64 or in signed tokens
+// --------------------------------------------------------------------------
+TEST_CASE("Value containing a separator")
+{
+    beauty::attributes attributes("token=YQ==&filter=a=b&empty=&without_value&last=1");
+
+    CHECK_EQ(attributes["token"], "YQ==");
+    CHECK_EQ(attributes["filter"], "a=b");
+    CHECK_EQ(attributes["last"], "1");
+
+    CHECK_NE(attributes.find("empty"), attributes.end());
+    CHECK_EQ(attributes["empty"], "");
+    CHECK_EQ(attributes.find("without_value"), attributes.end());
+}
+
+// --------------------------------------------------------------------------
 TEST_CASE("As integer/double/string")
 {
     beauty::attributes attributes;

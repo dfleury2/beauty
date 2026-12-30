@@ -70,3 +70,20 @@ TEST_CASE_FIXTURE(SwaggerFixture, "Get Swagger server info")
     CHECK_EQ(json.at("info").at("description").get_string(), "SwaggerFixture description");
     CHECK_EQ(json.at("info").at("version").get_string(), "1.0");
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(SwaggerFixture, "Swagger describes all the verbs of a path")
+{
+    std::string url = "http://127.0.0.1:" + std::to_string(port) + "/swagger";
+
+    auto[ec, response] = beauty::client().get(url);
+
+    CHECK_EQ(ec, boost::system::errc::success);
+
+    const auto json = boost::json::parse(response.body());
+    const auto& topic = json.at("paths").at("/topic/{name}").as_object();
+
+    CHECK_EQ(topic.size(), 2);
+    CHECK(topic.contains("get"));
+    CHECK(topic.contains("post"));
+}

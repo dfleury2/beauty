@@ -1,5 +1,6 @@
 #include <beauty/timer.hpp>
 
+#include <algorithm>
 #include <mutex>
 
 namespace beauty
@@ -13,6 +14,15 @@ timer::start()
     register_timer();
 
     rearm();
+}
+
+// --------------------------------------------------------------------------
+void
+timer::stop()
+{
+    _timer.cancel();
+
+    unregister_timer();
 }
 
 // --------------------------------------------------------------------------
@@ -48,13 +58,34 @@ timer::register_timer()
 
 // --------------------------------------------------------------------------
 void
+timer::unregister_timer()
+{
+    // Destroyed after the unlock: the callback may own objects using other timers
+    std::shared_ptr<timer> unregistered_timer;
+
+    const std::lock_guard lock(_app.timers_mutex);
+
+    const auto found = std::find_if(_app.timers.begin(), _app.timers.end(),
+        [this](const auto& registered_timer) { return registered_timer.get() == this; });
+    if (found != _app.timers.end()) {
+        unregistered_timer = std::move(*found);
+        _app.timers.erase(found);
+    }
+}
+
+// --------------------------------------------------------------------------
+void
 timer::rearm()
 {
     _timer.expires_after(_duration);
 
     _timer.async_wait([me = shared_from_this()](const boost::system::error_code& ec) {
         if (!ec) {
+            // Before the callback, which may start the timer again
+            me->unregister_timer();
+
             if (me->_cb()) {
+                me->register_timer();
                 me->rearm();
             }
         }
