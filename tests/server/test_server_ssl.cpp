@@ -17,8 +17,10 @@
 #include <cstddef>
 #include <fstream>
 #include <future>
+#include <iostream>
 #include <iterator>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -280,6 +282,66 @@ TEST_CASE("Inactive TLS connections are closed")
         [&is_closed](boost::system::error_code, std::size_t) { is_closed = true; });
     client_ioc.run_for(max_duration);
     CHECK(is_closed);
+}
+
+// --------------------------------------------------------------------------
+// Many clients close the TCP connection without ending the TLS session: this is
+// only an error in the middle of a request
+// --------------------------------------------------------------------------
+TEST_CASE("TLS connections closed by the client")
+{
+    beauty::application server_app(make_certificates());
+    beauty::server server(server_app);
+    server.add_route("/").get([](const beauty::request&, beauty::response& response) {
+        response.body() = "alive";
+    });
+    server.listen(0, "127.0.0.1");
+
+    std::string request;
+    bool is_error_expected = false;
+    SUBCASE("Without request") {
+    }
+    SUBCASE("After a response") {
+        request = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+    }
+    SUBCASE("After a response closing the connection") {
+        request = "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+    }
+    SUBCASE("In the middle of a request") {
+        request = "GET / HTTP/1.1\r\nHost";
+        is_error_expected = true;
+    }
+
+    // Read the errors reported by the server
+    std::ostringstream errors;
+    auto* previous_buffer = std::cerr.rdbuf(errors.rdbuf());
+
+    asio::io_context client_ioc;
+    asio::ssl::context client_context(asio::ssl::context::tls_client);
+    asio::ssl::stream<asio::ip::tcp::socket> client(client_ioc, client_context);
+    auto& socket = client.next_layer();
+    socket.connect(asio::ip::tcp::endpoint(
+        asio::ip::make_address("127.0.0.1"), server.endpoint().port()));
+
+    boost::system::error_code ec;
+    client.handshake(asio::ssl::stream_base::client, ec);
+    asio::write(client, asio::buffer(request), ec);
+    if (!request.empty() && !is_error_expected) {
+        beast::flat_buffer buffer;
+        beast::http::response<beast::http::string_body> response;
+        beast::http::read(client, buffer, response, ec);
+    }
+
+    // Close only our side, then wait for the end of the server session
+    socket.shutdown(asio::ip::tcp::socket::shutdown_send, ec);
+    std::string remaining;
+    asio::read(socket, asio::dynamic_buffer(remaining), ec);
+    server_app.stop();
+    std::cerr.rdbuf(previous_buffer);
+
+    CHECK_EQ(ec, asio::error::eof);
+    INFO("Server errors: ", errors.str());
+    CHECK_EQ(errors.str().empty(), !is_error_expected);
 }
 
 // --------------------------------------------------------------------------

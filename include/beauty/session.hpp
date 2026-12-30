@@ -130,6 +130,11 @@ public:
             return do_close();
         }
 
+        // The same without the end of the TLS session, but not in the middle of a request
+        if (is_tls_truncated(ec) && !_request_parser->got_some()) {
+            return;
+        }
+
         // Usually a keep-alive connection which is not used anymore
         if (ec == beast::error::timeout) {
             return;
@@ -318,8 +323,10 @@ public:
 
     void on_ssl_shutdown(boost::system::error_code ec)
     {
-        if(ec)
+        // The response is already sent: the client may close without ending the TLS session
+        if (ec && !is_tls_truncated(ec)) {
             return fail(ec, "shutdown");
+        }
 
         if constexpr(SSL) {
             _stream.lowest_layer().close();
@@ -429,6 +436,16 @@ private:
         }
 
         return helper::method_not_allowed(_request, allowed_methods);
+    }
+
+    // The peer closed the TCP connection without ending the TLS session
+    [[nodiscard]] static bool is_tls_truncated([[maybe_unused]] boost::system::error_code ec)
+    {
+#if BEAUTY_ENABLE_OPENSSL
+        return ec == asio::ssl::error::stream_truncated;
+#else
+        return false;
+#endif
     }
 
     // False once abandoned, even if a handler was already waiting to be run
