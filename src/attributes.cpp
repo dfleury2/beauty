@@ -6,6 +6,13 @@ namespace beauty
 // --------------------------------------------------------------------------
 attributes::attributes(const std::string& str, char sep)
 {
+    parse(str, sep);
+}
+
+// --------------------------------------------------------------------------
+void
+attributes::parse(std::string_view str, char sep)
+{
     for(auto&& a : split(str, sep)) {
         auto kv = split(a, '=');
         if (kv.size() == 2) {

@@ -4,6 +4,7 @@
 #include <beauty/export.hpp>
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace beauty
@@ -17,6 +18,8 @@ public:
     attributes() = default;
     explicit attributes(const std::string& str, char sep = '&');
 
+    // Neither parse() nor insert() replaces an existing attribute
+    void parse(std::string_view str, char sep = '&');
     void insert(std::string key, std::string value);
 
     attribute_storage::const_iterator find(const std::string& key) const {

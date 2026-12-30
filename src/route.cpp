@@ -1,6 +1,9 @@
 #include <beauty/route.hpp>
 #include <beauty/utils.hpp>
 
+#include <algorithm>
+#include <string_view>
+
 namespace beauty {
 // --------------------------------------------------------------------------
 route::route(const std::string& path, route_cb&& cb) :
@@ -91,34 +94,52 @@ route::match(beauty::request& req, bool is_websocket) const noexcept
         return false;
     }
 
-    // Remove attributes and target split
-    auto target_split = split(std::string_view{req.target().data(), req.target().size()}, '?');
-    auto request_paths = split(target_split[0], '/');
+    // Separate the path from the query string
+    const std::string_view target{req.target().data(), req.target().size()};
+    const auto query_position = target.find('?');
+    const auto path = target.substr(0, query_position);
 
-    if (_segments.size() != request_paths.size()) {
-        return false;
-    }
+    // Walk through the path without splitting it: this is done for each route tried
+    std::size_t position = 0;
+    const auto next_segment = [&path, &position] {
+        const auto end = std::min(path.find('/', position), path.size());
+        const auto request_segment = path.substr(position, end - position);
+        position = end + 1;
 
-    std::string attrs = (target_split.size() > 1 ? std::string(target_split[1]) : "");
+        return request_segment;
+    };
 
-    for (std::size_t i = 0; i < _segments.size(); ++i) {
-        auto& segment = _segments[i];
-        auto& request_segment = request_paths[i];
-
-        if (segment[0] == ':') {
-            attrs += (attrs.empty() ? "" : "&")
-                    + std::string(&segment[1], segment.size() - 1)
-                    + "="
-                    + std::string(request_segment);
+    // Compare the segments, the path must have exactly the same number of them
+    for (const auto& segment : _segments) {
+        if (position > path.size()) {
+            return false;
         }
-        else if (segment != request_segment) {
+
+        const auto request_segment = next_segment();
+        if (segment[0] != ':' && segment != request_segment) {
             return false;
         }
     }
-
-    if (!attrs.empty()) {
-        req.get_attributes() = attributes(attrs);
+    if (position <= path.size()) {
+        return false;
     }
+
+    // The route matches, extract the path parameters
+    attributes attrs;
+    position = 0;
+    for (const auto& segment : _segments) {
+        const auto request_segment = next_segment();
+        if (segment[0] == ':') {
+            attrs.insert(segment.substr(1), std::string(request_segment));
+        }
+    }
+
+    // The query string comes last: it must not replace a path parameter
+    if (query_position != std::string_view::npos) {
+        const auto query = target.substr(query_position + 1);
+        attrs.parse(query.substr(0, query.find('?')));
+    }
+    req.get_attributes() = std::move(attrs);
 
     return true;
 }

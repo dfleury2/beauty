@@ -122,3 +122,81 @@ TEST_CASE("Three length dynamic route")
         CHECK_FALSE(route.match(req));
     }
 }
+
+// --------------------------------------------------------------------------
+// A path parameter holds the whole segment, whatever it contains, and cannot be
+// changed by the query string.
+// --------------------------------------------------------------------------
+TEST_CASE("Path parameters are independent of the query string")
+{
+    beauty::route route("/users/:id");
+
+    beauty::request req;
+
+    SUBCASE("query attributes are kept") {
+        req.target("/users/42?role=admin");
+        CHECK(route.match(req));
+        CHECK_EQ(req.a("id").as_string(), "42");
+        CHECK_EQ(req.a("role").as_string(), "admin");
+    }
+
+    SUBCASE("'&' in a segment does not add an attribute") {
+        req.target("/users/42&role=admin");
+        CHECK(route.match(req));
+        CHECK_EQ(req.a("id").as_string(), "42&role=admin");
+        CHECK_EQ(req.a("role").as_string(), "");
+    }
+
+    SUBCASE("'=' in a segment does not drop the parameter") {
+        req.target("/users/a=b");
+        CHECK(route.match(req));
+        CHECK_EQ(req.a("id").as_string(), "a=b");
+    }
+
+    SUBCASE("the query string does not replace the parameter") {
+        req.target("/users/42?id=1");
+        CHECK(route.match(req));
+        CHECK_EQ(req.a("id").as_string(), "42");
+    }
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Path limits")
+{
+    beauty::route route("/users/:id");
+
+    beauty::request req;
+
+    SUBCASE("missing segment") {
+        req.target("/users");
+        CHECK_FALSE(route.match(req));
+    }
+
+    SUBCASE("empty last segment") {
+        req.target("/users/");
+        CHECK(route.match(req));
+        CHECK_EQ(req.a("id").as_string(), "");
+    }
+
+    SUBCASE("trailing slash") {
+        req.target("/users/42/");
+        CHECK_FALSE(route.match(req));
+    }
+
+    SUBCASE("double slash") {
+        req.target("//users/42");
+        CHECK_FALSE(route.match(req));
+    }
+
+    SUBCASE("'/' in the query string") {
+        req.target("/users/42?path=/a/b");
+        CHECK(route.match(req));
+        CHECK_EQ(req.a("id").as_string(), "42");
+        CHECK_EQ(req.a("path").as_string(), "/a/b");
+    }
+
+    SUBCASE("empty target") {
+        req.target("");
+        CHECK_FALSE(route.match(req));
+    }
+}
