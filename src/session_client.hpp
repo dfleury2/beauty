@@ -13,6 +13,7 @@
 #include <deque>
 #include <atomic>
 #include <memory>
+#include <optional>
 
 namespace beauty
 {
@@ -89,7 +90,8 @@ public:
             _strand(asio::make_strand(ioc)),
             _resolver(_strand),
             _socket(_strand),
-            _stream(_strand, ctx)
+            _ssl_context(&ctx),
+            _stream(std::in_place, _strand, ctx)
     {}
 #endif
 
@@ -133,7 +135,7 @@ public:
         if constexpr(SSL) {
             //std::cout << "session_client:" << __LINE__ << " : Connection required ? " << _requests.empty() << " && " << !_stream.next_layer().is_open() << std::endl;
 #if BEAUTY_ENABLE_OPENSSL
-            connection_required = (_requests.empty() && !_stream.next_layer().is_open());
+            connection_required = (_requests.empty() && !_stream->next_layer().is_open());
 #endif
         } else {
             //std::cout << "session_client:" << __LINE__ << " : Connection required ? " << _requests.empty() << " && " << !_socket.is_open() << std::endl;
@@ -159,10 +161,14 @@ public:
         //std::cout << "session_client:" << __LINE__ << " : Try to resolve the host" << std::endl;
 
 #if BEAUTY_ENABLE_OPENSSL
-        // Set SNI Hostname (many hosts need this to handshake successfully)
         if constexpr(SSL) {
+            // A TLS session cannot be used again, even after a clean shutdown.
+            // Not assigned: ssl::stream leaks its previous session before Boost 1.90
+            _stream.emplace(_strand, *_ssl_context);
+
+            // Set SNI Hostname (many hosts need this to handshake successfully)
             std::string host{(*_requests.begin())->url.host()};
-            if (!SSL_set_tlsext_host_name(_stream.native_handle(), host.c_str()))
+            if (!SSL_set_tlsext_host_name(_stream->native_handle(), host.c_str()))
             {
                 boost::system::error_code ec{static_cast<int>(::ERR_get_error()),
                                              boost::asio::error::get_ssl_category()};
@@ -208,7 +214,7 @@ public:
 #if BEAUTY_ENABLE_OPENSSL
             //std::cout << "session_client:" << __LINE__ << " : Try a ssl connection" << std::endl;
             asio::async_connect(
-                _stream.next_layer(),
+                _stream->next_layer(),
                 results.begin(),
                 results.end(),
                 [me = this->shared_from_this()](const boost::system::error_code& ec,
@@ -253,7 +259,7 @@ public:
         if constexpr(SSL) {
 #if BEAUTY_ENABLE_OPENSSL
             // Perform the SSL handshake
-            _stream.async_handshake(
+            _stream->async_handshake(
                 asio::ssl::stream_base::client,
                 [me = this->shared_from_this()](boost::system::error_code ec) {
                     me->on_handshake(ec);
@@ -289,7 +295,7 @@ public:
 
        // Send the HTTP request to the remote host
        if constexpr(SSL) {
-           beast::http::async_write(_stream, (*_requests.begin())->request,
+           beast::http::async_write(*_stream, (*_requests.begin())->request,
                asio::bind_executor(_strand,
                        [me = this->shared_from_this()](boost::system::error_code ec,
                                std::size_t bytes_transferred) {
@@ -318,7 +324,7 @@ public:
 
         // Receive the HTTP response
         if constexpr(SSL) {
-            beast::http::async_read(_stream, _buffer, (*_requests.begin())->response,
+            beast::http::async_read(*_stream, _buffer, (*_requests.begin())->response,
                     asio::bind_executor(_strand,
                         [me = this->shared_from_this()](boost::system::error_code ec,
                                 std::size_t bytes_transferred) {
@@ -423,7 +429,10 @@ private:
     asio::strand<asio::io_context::executor_type> _strand;
     asio::ip::tcp::resolver _resolver;
     asio::ip::tcp::socket   _socket;
-    stream_type             _stream = {};
+#if BEAUTY_ENABLE_OPENSSL
+    asio::ssl::context*     _ssl_context{nullptr};
+#endif
+    std::optional<stream_type> _stream; // One TLS session by connection
 
     beast::flat_buffer      _buffer;
 
@@ -441,8 +450,8 @@ private:
         boost::system::error_code ec;
         if constexpr(SSL) {
 #if BEAUTY_ENABLE_OPENSSL
-            _stream.shutdown(ec);
-            _stream.lowest_layer().close(ec);
+            _stream->shutdown(ec);
+            _stream->lowest_layer().close(ec);
 #endif
         }
         else {
@@ -456,7 +465,7 @@ private:
         boost::system::error_code ec;
         if constexpr(SSL) {
 #if BEAUTY_ENABLE_OPENSSL
-            _stream.lowest_layer().close(ec);
+            _stream->lowest_layer().close(ec);
 #endif
         }
         else {

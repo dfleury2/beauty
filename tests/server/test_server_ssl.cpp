@@ -37,6 +37,16 @@ read_certificate_file(const std::string& filename)
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
+beauty::certificates
+make_certificates()
+{
+    beauty::certificates certificates;
+    certificates.certificat_chain = read_certificate_file("certificat.pem");
+    certificates.private_key = read_certificate_file("private_key.pem");
+
+    return certificates;
+}
+
 }
 
 // --------------------------------------------------------------------------
@@ -196,14 +206,6 @@ TEST_CASE("HTTPS asynchronous requests to several hosts")
 {
     constexpr auto timeout = std::chrono::seconds(5);
 
-    const auto make_certificates = [] {
-        beauty::certificates certificates;
-        certificates.certificat_chain = read_certificate_file("certificat.pem");
-        certificates.private_key = read_certificate_file("private_key.pem");
-
-        return certificates;
-    };
-
     beauty::application first_app(make_certificates());
     beauty::server first_server(first_app);
     first_server.add_route("/").get([](const beauty::request&, beauty::response& res) {
@@ -234,6 +236,58 @@ TEST_CASE("HTTPS asynchronous requests to several hosts")
     CHECK_EQ(get(first_server), "first");
     CHECK_EQ(get(second_server), "second");
     CHECK_EQ(get(first_server), "first");
+}
+
+// --------------------------------------------------------------------------
+// A new connection needs a new TLS session, whatever the reason why the
+// previous one has been closed
+// --------------------------------------------------------------------------
+TEST_CASE("HTTPS client reconnection")
+{
+    constexpr int worker_count = 2;
+    constexpr auto timeout = std::chrono::seconds(5);
+    constexpr auto short_timeout = std::chrono::milliseconds(100);
+    constexpr auto slow_duration = std::chrono::milliseconds(300);
+
+    beauty::application server_app(make_certificates());
+    beauty::server server(server_app);
+    server.concurrency(worker_count);
+    server.add_route("/").get([](const beauty::request&, beauty::response& res) {
+        res.body() = "alive";
+    });
+    server.add_route("/slow").get([slow_duration](const beauty::request&, beauty::response&) {
+        std::this_thread::sleep_for(slow_duration);
+    });
+    server.listen(0, "127.0.0.1");
+
+    beauty::application client_app;
+    beauty::client client(client_app);
+    const auto get = [&](const std::string& path, const beauty::duration& duration, bool keep_alive) {
+        beauty::request request;
+        request.method(beast::http::verb::get);
+        request.keep_alive(keep_alive);
+
+        std::promise<std::string> body;
+        client.send_request(std::move(request), duration,
+            "https://127.0.0.1:" + std::to_string(server.port()) + path,
+            [&body](boost::system::error_code ec, beauty::response&& response) {
+                body.set_value(ec ? "error: " + ec.message() : response.body());
+            });
+
+        return body.get_future().get();
+    };
+
+    SUBCASE("After a response closing the connection") {
+        CHECK_EQ(get("/", timeout, false), "alive");
+        CHECK_EQ(get("/", timeout, false), "alive");
+        CHECK_EQ(get("/", timeout, true), "alive");
+    }
+
+    SUBCASE("After a timeout") {
+        CHECK_EQ(get("/", timeout, true), "alive");
+        CHECK_NE(get("/slow", short_timeout, true), "alive");
+        CHECK_EQ(get("/", timeout, true), "alive");
+    }
 }
 
 #endif
