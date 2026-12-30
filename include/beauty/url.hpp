@@ -23,6 +23,7 @@ class BEAUTY_EXPORT url
 public:
     url() = default;
     explicit url(std::string u);
+    url& operator=(const url& other);
 
     std::string_view scheme_view() const { return _scheme; }
     std::string scheme() const { return std::string(_scheme); }

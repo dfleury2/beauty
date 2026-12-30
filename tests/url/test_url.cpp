@@ -126,3 +126,43 @@ TEST_CASE("Some invalid formats")
     CHECK_THROWS(beauty::url("http:/expan:dst@host.com:port"));
     CHECK_THROWS(beauty::url("http://[::1]:").port(), 0);
 }
+
+// --------------------------------------------------------------------------
+// The URL parts are views on the full URL: a copy must have its own ones.
+// These URLs are short enough to be stored inside the std::string itself, so
+// changing the original overwrites the text without releasing any memory.
+// --------------------------------------------------------------------------
+TEST_CASE("Url copies do not depend on the original")
+{
+    beauty::url original("ws://a:80/x?y");
+    beauty::url other;
+
+    SUBCASE("Copy construction") {
+        const beauty::url copy(original);
+        original = beauty::url("ws://b:90/z?t");
+        other = copy;
+    }
+
+    SUBCASE("Copy assignment") {
+        other = original;
+        original = beauty::url("ws://b:90/z?t");
+    }
+
+    SUBCASE("Move construction") {
+        beauty::url moved(std::move(original));
+        original = beauty::url("ws://b:90/z?t");
+        other = moved;
+    }
+
+    SUBCASE("Move assignment") {
+        other = std::move(original);
+        original = beauty::url("ws://b:90/z?t");
+    }
+
+    CHECK_EQ(original.host(), "b");
+    CHECK_EQ(other.scheme(), "ws");
+    CHECK_EQ(other.host(), "a");
+    CHECK_EQ(other.port_view(), "80");
+    CHECK_EQ(other.path(), "/x");
+    CHECK_EQ(other.query(), "?y");
+}

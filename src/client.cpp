@@ -261,13 +261,12 @@ client::ws(const std::string& url, ws_handler&& handler)
             _app.start();
         }
 
-        if (!_session_http) {
-            // Create the session on first call...
-            _websocket_client = std::make_shared<websocket_client>(
-                    _app.ioc(),
-                    beauty::url(url),
-                    std::move(handler));
-        }
+        // Each call opens a new connection. The handler is copied: it is still
+        // needed below to report an error
+        _websocket_client = std::make_shared<websocket_client>(
+                _app.ioc(),
+                beauty::url(url),
+                ws_handler(handler));
 
         ws_connect();
     }

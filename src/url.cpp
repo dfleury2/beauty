@@ -36,7 +36,7 @@ url::url(std::string u) : _url(std::move(u))
     auto url_split = beauty::split(_url, '/');
 
     if (url_split.size() < 3 ||
-            url_split[1].size() ||
+            !url_split[1].empty() ||
             url_split[2].empty()) {
         throw std::runtime_error("Invalid URL format for [" + _url + "]");
     }
@@ -49,13 +49,13 @@ url::url(std::string u) : _url(std::move(u))
 
     // [[login][:password]@]<host>[:port]
     auto [user_info, host] = split_pair(url_split[2], '@', false);
-    if (user_info.size()) {
+    if (!user_info.empty()) {
         std::tie(_login, _password) = split_pair(user_info, ':');
     }
-    if (host.size()) {
+    if (!host.empty()) {
         // IPv6
         if (host[0] == '[') {
-            auto found = host.find("]");
+            auto found = host.find(']');
             if (found == std::string::npos)
                 throw std::runtime_error("Invalid URL format for IPv6 [" + std::string(host) + "]");
 
@@ -71,7 +71,7 @@ url::url(std::string u) : _url(std::move(u))
             std::tie(_host, _port_view) = split_pair(host, ':');
         }
     }
-    if (_port_view.size()) {
+    if (!_port_view.empty()) {
         auto[p, ec] = std::from_chars(&_port_view[0],&_port_view[0] + _port_view.size(), _port);
         if (ec != std::errc()) {
             throw std::runtime_error("Invalid port number " + std::string(_port_view));
@@ -93,6 +93,32 @@ url::url(std::string u) : _url(std::move(u))
             _path = std::string_view(&_url[pos]);
         }
     }
+}
+
+// --------------------------------------------------------------------------
+url&
+url::operator=(const url& other)
+{
+    _url = other._url;
+    _port = other._port;
+
+    // Same part of the url, viewed in this one
+    const auto own_view = [this, &other](std::string_view part) {
+        if (part.empty()) {
+            return std::string_view();
+        }
+
+        return std::string_view(_url).substr(part.data() - other._url.data(), part.size());
+    };
+    _scheme = own_view(other._scheme);
+    _login = own_view(other._login);
+    _password = own_view(other._password);
+    _host = own_view(other._host);
+    _port_view = own_view(other._port_view);
+    _path = own_view(other._path);
+    _query = own_view(other._query);
+
+    return *this;
 }
 
 // --------------------------------------------------------------------------

@@ -3,6 +3,7 @@ set(CLIENT_TEST_SOURCES
     test_client.cpp
     test_client_disconnected.cpp
     test_client_swagger.cpp
+    test_ws_client.cpp
 )
 
 # Test relying on POSIX sockets (poll, getpeername on raw fds): not on Windows
