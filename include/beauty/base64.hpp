@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace beauty::base64 {
@@ -61,7 +62,7 @@ next_decode_input(InputIt first, InputIt last, const int *tbl)
 {
     for (; first != last; ++first)
     {
-        if (tbl[static_cast<size_t>(*first)] != -1 || *first == '=')
+        if (tbl[static_cast<uint8_t>(*first)] != -1 || *first == '=')
         {
             break;
         }
@@ -103,7 +104,7 @@ decode(InputIt first, InputIt last)
         uint32_t n = 0;
         for (int i = 1; i <= 4; ++i, ++first)
         {
-            auto idx = INDEX_TABLE[static_cast<size_t>(*first)];
+            auto idx = INDEX_TABLE[static_cast<uint8_t>(*first)];
             if (idx == -1)
             {
                 if (i <= 2)
