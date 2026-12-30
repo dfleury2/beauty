@@ -4,6 +4,11 @@
 #include <beauty/application.hpp>
 #include <beauty/timer.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <thread>
+
 // --------------------------------------------------------------------------
 TEST_CASE("Run and stop")
 {
@@ -88,4 +93,92 @@ TEST_CASE("External context")
     ioc_runner.join();
 
     CHECK_EQ(was_called, 1);
+}
+
+// --------------------------------------------------------------------------
+// stop() waits for the worker threads: a handler is run by one of them, so it
+// must not wait for itself
+// --------------------------------------------------------------------------
+TEST_CASE("Stop called from a handler")
+{
+    constexpr auto timeout = std::chrono::seconds(2);
+
+    std::promise<void> stop_returned;
+    auto is_stop_returned = stop_returned.get_future();
+    beauty::application app; // Destroyed first, its handlers use the objects above
+
+    SUBCASE("One worker") {
+        app.start();
+        app.post([&] {
+            app.stop();
+            stop_returned.set_value();
+        });
+        CHECK(is_stop_returned.wait_for(timeout) == std::future_status::ready);
+    }
+
+    SUBCASE("All the workers at the same time") {
+        constexpr int worker_count = 2;
+
+        // Each handler waits for the other one, so they run on different workers
+        std::atomic_int ready_count = 0;
+        std::atomic_int stopped_count = 0;
+        const auto stop_together = [&] {
+            ++ready_count;
+            while (ready_count < worker_count) {
+                std::this_thread::yield();
+            }
+
+            app.stop();
+            if (++stopped_count == worker_count) {
+                stop_returned.set_value();
+            }
+        };
+
+        app.start(worker_count);
+        for (int worker = 0; worker < worker_count; ++worker) {
+            app.post(stop_together);
+        }
+        CHECK(is_stop_returned.wait_for(timeout) == std::future_status::ready);
+    }
+
+    SUBCASE("The application can be started again") {
+        app.start();
+        app.post([&] { app.stop(); });
+        app.wait();
+
+        app.start();
+        app.post([&] { stop_returned.set_value(); });
+        CHECK(is_stop_returned.wait_for(timeout) == std::future_status::ready);
+    }
+}
+
+// --------------------------------------------------------------------------
+// The handler may use objects destroyed after wait() or stop()
+// --------------------------------------------------------------------------
+TEST_CASE("The handler calling stop is finished before the application ends")
+{
+    constexpr auto handler_duration = std::chrono::milliseconds(100);
+
+    std::promise<void> stop_returned;
+    std::atomic_bool is_handler_finished = false;
+    beauty::application app; // Destroyed first, its handlers use the objects above
+
+    app.start();
+    app.post([&] {
+        app.stop();
+        stop_returned.set_value();
+        std::this_thread::sleep_for(handler_duration);
+        is_handler_finished = true;
+    });
+
+    SUBCASE("wait") {
+        app.wait();
+    }
+
+    SUBCASE("stop") {
+        stop_returned.get_future().wait_for(std::chrono::seconds(2));
+        app.stop();
+    }
+
+    CHECK(is_handler_finished);
 }

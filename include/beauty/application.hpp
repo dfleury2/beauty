@@ -44,7 +44,8 @@ public:
     bool is_started() const { return _state == State::started; }
     bool is_stopped() const { return _state == State::stopped; }
 
-    // Stop the event loop, reset wil cancel all current operations (timers)
+    // Stop the event loop, reset wil cancel all current operations (timers).
+    // Wait for the end of the running handlers, except when called from one of them.
     void stop(bool reset = true);
 
     // Run the event loop in the current thread, blocking
@@ -82,6 +83,9 @@ public:
         // Need for cancellation, to be improved...
     std::mutex timers_mutex;
         // Protects timers: they can be started from any thread
+
+private:
+    void wait_workers() const;
 
 private:
     asio::io_context            _ioc;

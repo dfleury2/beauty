@@ -73,6 +73,7 @@ application::start(int concurrency)
     if (is_stopped()) {
         // The application was started before, we need
         // to restart the ioc cleanly
+        wait_workers();
         ioc().restart();
     }
     _state = State::started;
@@ -105,8 +106,12 @@ application::start(int concurrency)
 void
 application::stop(bool reset)
 {
-    if (is_stopped() || !is_ioc_owner()) {
+    if (!is_ioc_owner()) {
         return;
+    }
+    if (is_stopped()) {
+        // Maybe stopped by a handler, which did not wait
+        return wait_workers();
     }
     _state = State::stopped;
 
@@ -125,6 +130,18 @@ application::stop(bool reset)
     }
 
     ioc().stop();
+
+    wait_workers();
+}
+
+// --------------------------------------------------------------------------
+void
+application::wait_workers() const
+{
+    // A handler is run by a worker, it would wait for itself
+    if (_work.get_executor().running_in_this_thread()) {
+        return;
+    }
 
     while(_active_threads != 0) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -155,6 +172,7 @@ application::wait() const
     while(!is_stopped()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
     }
+    wait_workers();
 }
 
 // --------------------------------------------------------------------------
