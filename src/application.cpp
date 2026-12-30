@@ -67,22 +67,33 @@ application::~application()
 void
 application::start(int concurrency)
 {
+    if (!is_ioc_owner()) {
+        return;
+    }
+
+    std::unique_lock lock(_state_mutex);
+
+    // Wait for the previous workers without the lock, their handlers may need it
+    while (is_stopped() && _active_threads != 0 && !is_worker()) {
+        lock.unlock();
+        wait_workers();
+        lock.lock();
+    }
+
     // Prevent to run twice
-    if (is_started() || !is_ioc_owner()) {
+    if (is_started()) {
         return;
     }
 
     if (is_stopped()) {
         // The application was started before, we need
         // to restart the ioc cleanly
-        wait_workers();
         ioc().restart();
     }
     _state = State::started;
 
     // Run the I/O service on the requested number of threads
     _threads.resize(std::max(1, concurrency));
-    _active_threads = 0;
     for(auto& t : _threads) {
         int id = ++_active_threads;
         t = std::thread([this, id] {
@@ -114,17 +125,22 @@ application::stop(bool reset)
     if (!is_ioc_owner()) {
         return;
     }
+
+    // Destroyed after the unlock: the callbacks may own objects using the application
+    std::vector<std::shared_ptr<timer>> stopped_timers;
+
+    std::unique_lock lock(_state_mutex);
     if (is_stopped()) {
         // Maybe stopped by a handler, which did not wait
+        lock.unlock();
         return wait_workers();
     }
     _state = State::stopped;
 
     if (reset) {
         // Take the timers out of the list, the I/O threads can still register new ones
-        std::vector<std::shared_ptr<timer>> stopped_timers;
         {
-            const std::lock_guard lock(timers_mutex);
+            const std::lock_guard timers_lock(timers_mutex);
             stopped_timers.swap(timers);
         }
 
@@ -135,6 +151,7 @@ application::stop(bool reset)
     }
 
     ioc().stop();
+    lock.unlock();
 
     wait_workers();
 }
@@ -144,11 +161,12 @@ void
 application::wait_workers() const
 {
     // A handler is run by a worker, it would wait for itself
-    if (_work.get_executor().running_in_this_thread()) {
+    if (is_worker()) {
         return;
     }
 
-    while(_active_threads != 0) {
+    // Another thread may start the application again, with new workers
+    while(is_stopped() && _active_threads != 0) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 }
@@ -159,10 +177,13 @@ application::run()
 {
     if (!is_ioc_owner()) return;
 
-    if (is_stopped()) {
-        ioc().restart();
+    {
+        const std::lock_guard lock(_state_mutex);
+        if (is_stopped()) {
+            ioc().restart();
+        }
+        _state = State::started;
     }
-    _state = State::started;
 
     // Run
     ioc().run();

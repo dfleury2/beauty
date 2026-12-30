@@ -92,6 +92,7 @@ public:
         // Protects timers: they can be started from any thread
 
 private:
+    bool is_worker() const { return _work.get_executor().running_in_this_thread(); }
     void wait_workers() const;
 
 private:
@@ -112,6 +113,7 @@ private:
 
     enum class State { waiting, started, stopped };
     std::atomic<State> _state{State::waiting}; // Three State allows a good ioc.restart
+    std::mutex         _state_mutex; // Protects the changes of state, never held to wait for the workers
     std::atomic<int>   _active_threads{0}; // std::barrier in C++20
 
     std::string _thread_name_prefix = "beauty:wkr_";

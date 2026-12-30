@@ -9,6 +9,7 @@
 #include <future>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 
 // --------------------------------------------------------------------------
 TEST_CASE("Run and stop")
@@ -198,4 +199,125 @@ TEST_CASE("The workers survive to the exceptions of the handlers")
     app.post([&next_handler] { next_handler.set_value(); });
 
     CHECK_EQ(next_handler.get_future().wait_for(std::chrono::seconds(2)), std::future_status::ready);
+}
+
+// --------------------------------------------------------------------------
+// The clients, the timers and the servers start their application when needed,
+// maybe from several threads at the same time: only one pool must be created
+// --------------------------------------------------------------------------
+TEST_CASE("Start called from several threads")
+{
+    using clock = std::chrono::steady_clock;
+
+    constexpr int round_count = 500;
+    constexpr int caller_count = 8;
+    constexpr int worker_count = 1;
+    constexpr int handler_count = 2;
+    constexpr auto handler_duration = std::chrono::milliseconds(1);
+
+    int oversized_pool_count = 0;
+    for (int round = 0; round < round_count; ++round) {
+        std::atomic<int> running_handlers{0};
+        std::atomic<int> remaining_handlers{handler_count};
+        std::atomic<bool> is_oversized{false};
+        beauty::application app;
+
+        // All the callers start the application at the same time
+        std::atomic<int> waiting_callers{caller_count};
+        std::vector<std::thread> callers;
+        for (int caller = 0; caller < caller_count; ++caller) {
+            callers.emplace_back([&app, &waiting_callers] {
+                --waiting_callers;
+                while (waiting_callers != 0) {}
+                app.start(worker_count);
+            });
+        }
+        for (auto& caller : callers) {
+            caller.join();
+        }
+
+        // A single worker never runs two handlers at the same time
+        for (int handler = 0; handler < handler_count; ++handler) {
+            app.post([&] {
+                ++running_handlers;
+                const auto deadline = clock::now() + handler_duration;
+                while (clock::now() < deadline) {
+                    if (running_handlers > worker_count) {
+                        is_oversized = true;
+                    }
+                }
+                --running_handlers;
+                --remaining_handlers;
+            });
+        }
+        while (remaining_handlers != 0) {
+            std::this_thread::yield();
+        }
+
+        if (is_oversized) {
+            ++oversized_pool_count;
+        }
+    }
+
+    CHECK_EQ(oversized_pool_count, 0);
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Start and stop called from several threads")
+{
+    constexpr int caller_count = 4;
+    constexpr int call_count = 25;
+
+    beauty::application app;
+    std::vector<std::thread> callers;
+    for (int caller = 0; caller < caller_count; ++caller) {
+        callers.emplace_back([&app] {
+            for (int call = 0; call < call_count; ++call) {
+                app.start(2);
+                app.stop();
+            }
+        });
+    }
+    for (auto& caller : callers) {
+        caller.join();
+    }
+    CHECK(app.is_stopped());
+
+    // The application still works
+    std::promise<void> handler_called;
+    app.start();
+    app.post([&handler_called] { handler_called.set_value(); });
+    CHECK_EQ(handler_called.get_future().wait_for(std::chrono::seconds(2)), std::future_status::ready);
+}
+
+// --------------------------------------------------------------------------
+// The caller of start() waits for the previous workers: it must not block them
+// --------------------------------------------------------------------------
+TEST_CASE("Start called by a handler and by another thread after a stop")
+{
+    constexpr auto timeout = std::chrono::seconds(2);
+    constexpr auto handler_duration = std::chrono::milliseconds(100);
+
+    beauty::application app;
+    std::promise<void> handler_running;
+    std::promise<void> stopped;
+
+    app.start(2);
+    app.post([&] {
+        handler_running.set_value();
+        std::this_thread::sleep_for(handler_duration);
+        app.start(2);
+    });
+    REQUIRE_EQ(handler_running.get_future().wait_for(timeout), std::future_status::ready);
+    app.post([&] {
+        app.stop();
+        stopped.set_value();
+    });
+    REQUIRE_EQ(stopped.get_future().wait_for(timeout), std::future_status::ready);
+    app.start(2);
+    CHECK(app.is_started());
+
+    std::promise<void> handler_called;
+    app.post([&handler_called] { handler_called.set_value(); });
+    CHECK_EQ(handler_called.get_future().wait_for(timeout), std::future_status::ready);
 }
