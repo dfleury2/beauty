@@ -1,6 +1,7 @@
 #pragma once
 
 #include <boost/beast/http/status.hpp>
+#include <boost/version.hpp>
 #include <beauty/export.hpp>
 
 #include <stdexcept>
@@ -121,7 +122,7 @@ DEFINE_BEAUTY_EXCEPTION(insufficient_storage);
 DEFINE_BEAUTY_EXCEPTION(loop_detected);
 DEFINE_BEAUTY_EXCEPTION(not_extended);
 DEFINE_BEAUTY_EXCEPTION(network_authentication_required);
-#if BOOST_VERSION < 10850
+#if BOOST_VERSION < 108500
 DEFINE_BEAUTY_EXCEPTION(network_connect_timeout_error);
 #endif
 }
