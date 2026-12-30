@@ -1,12 +1,15 @@
 #include <doctest/doctest.h>
 
 #include <beauty/application.hpp>
+#include <beauty/client.hpp>
 #include <beauty/server.hpp>
 
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
 
+#include <chrono>
 #include <string>
+#include <utility>
 
 namespace asio = boost::asio;
 namespace beast = boost::beast;
@@ -21,12 +24,17 @@ TEST_CASE("The connection can be used after a HEAD request")
     server.add_route("/").get([](const beauty::request&, beauty::response& response) {
         response.body() = "alive";
     });
+    server.add_route("/upload").post([](const beauty::request&, beauty::response&) {});
     server.listen(0, "127.0.0.1");
 
     std::string path;
     auto expected_status = beast::http::status::unknown;
-    SUBCASE("Method not allowed") {
+    SUBCASE("Route found") {
         path = "/";
+        expected_status = beast::http::status::ok;
+    }
+    SUBCASE("Method not allowed") {
+        path = "/upload";
         expected_status = beast::http::status::method_not_allowed;
     }
     SUBCASE("Not found") {
@@ -54,4 +62,31 @@ TEST_CASE("The connection can be used after a HEAD request")
     beast::http::read(client, buffer, get_response, ec);
     CHECK_FALSE(ec);
     CHECK_EQ(get_response.body(), "alive");
+}
+
+// --------------------------------------------------------------------------
+// Same header as for a GET request, with the settings of the GET route
+// --------------------------------------------------------------------------
+TEST_CASE("HEAD request on a GET route")
+{
+    beauty::application app;
+    beauty::server server(app);
+    server.add_route("/person/:id").get([](const beauty::request& request, beauty::response& response) {
+        response.set(beauty::content_type::application_json);
+        response.body() = request.a("id").as_string();
+        response.postpone();
+        response.done();
+    });
+    server.listen(0, "127.0.0.1");
+
+    beauty::request request;
+    request.method(beast::http::verb::head);
+    const auto [ec, response] = beauty::client().send_request(std::move(request), std::chrono::seconds(2),
+        "http://127.0.0.1:" + std::to_string(server.port()) + "/person/12345");
+
+    CHECK_FALSE(ec);
+    CHECK_EQ(response.result(), beast::http::status::ok);
+    CHECK_EQ(std::string(response[beast::http::field::content_type]), "application/json");
+    CHECK_EQ(std::string(response[beast::http::field::content_length]), "5");
+    CHECK(response.body().empty());
 }

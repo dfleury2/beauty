@@ -37,6 +37,18 @@ router::add_route(beast::http::verb v, route&& r)
 }
 
 // --------------------------------------------------------------------------
+router::routes::const_iterator
+router::find(beast::http::verb v) const noexcept
+{
+    const auto found = _routes.find(v);
+    if (found == _routes.end() && v == beast::http::verb::head) {
+        return _routes.find(beast::http::verb::get);
+    }
+
+    return found;
+}
+
+// --------------------------------------------------------------------------
 std::uint64_t
 router::body_limit(beast::http::verb v, std::string_view target) const noexcept
 {
@@ -70,6 +82,11 @@ router::allowed_methods(std::string_view target) const
         }
     }
 
+    // Not always in the routes, see find()
+    if (find_route(beast::http::verb::head, target)) {
+        methods.insert(std::string(beast::http::to_string(beast::http::verb::head)));
+    }
+
     std::string allowed;
     for (const auto& method : methods) {
         if (!allowed.empty()) {
@@ -85,7 +102,7 @@ router::allowed_methods(std::string_view target) const
 const route*
 router::find_route(beast::http::verb v, std::string_view target) const noexcept
 {
-    const auto found_method = _routes.find(v);
+    const auto found_method = find(v);
     if (found_method == _routes.end()) {
         return nullptr;
     }

@@ -28,9 +28,8 @@ public:
     // Connections using these routes, abandoned when the router is destroyed
     [[nodiscard]] beauty::connections& connections() const noexcept { return _connections; }
 
-    routes::const_iterator find(beast::http::verb v) const noexcept {
-        return _routes.find(v);
-    }
+    // The GET routes answer to the HEAD requests, unless there are HEAD routes
+    routes::const_iterator find(beast::http::verb v) const noexcept;
 
     // Maximum size of the request bodies in bytes, for the routes without their own limit
     [[nodiscard]] std::uint64_t body_limit() const noexcept { return _body_limit; }
@@ -51,7 +50,7 @@ public:
     [[nodiscard]] std::chrono::steady_clock::duration
     timeout(beast::http::verb v, std::string_view target) const noexcept;
 
-    // Methods of the HTTP routes matching this request target, as in the Allow header: "GET, PUT"
+    // Methods of the HTTP routes matching this request target, as in the Allow header: "GET, HEAD"
     [[nodiscard]] std::string allowed_methods(std::string_view target) const;
 
     routes::const_iterator begin() const noexcept { return _routes.begin(); }

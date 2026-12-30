@@ -174,8 +174,26 @@ TEST_CASE("Allowed methods")
     router.add_route(beast::http::verb::delete_, beauty::route("/other", empty_route));
     router.add_route(beast::http::verb::get, beauty::route("/chat", beauty::ws_handler{}));
 
-    CHECK_EQ(router.allowed_methods("/person/1"), "GET, PUT");
+    CHECK_EQ(router.allowed_methods("/person/1"), "GET, HEAD, PUT");
     CHECK_EQ(router.allowed_methods("/other?a=b"), "DELETE");
     CHECK_EQ(router.allowed_methods("/unknown"), "");
     CHECK_EQ(router.allowed_methods("/chat"), "");
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("HEAD uses the settings of the GET routes")
+{
+    constexpr std::uint64_t route_limit = 12;
+    constexpr auto route_timeout = std::chrono::seconds(3);
+
+    beauty::route route("/person", [](const beauty::request&, beauty::response&) {});
+    route.body_limit(route_limit);
+    route.timeout(route_timeout);
+    beauty::router router;
+    router.add_route(beast::http::verb::get, std::move(route));
+
+    CHECK(router.find(beast::http::verb::head) != router.end());
+    CHECK_EQ(router.body_limit(beast::http::verb::head, "/person"), route_limit);
+    CHECK(router.timeout(beast::http::verb::head, "/person") == route_timeout);
+    CHECK(router.find(beast::http::verb::post) == router.end());
 }

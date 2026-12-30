@@ -69,6 +69,6 @@ TEST_CASE("HEAD request from a Beauty client to a Beauty server")
     const auto [ec, response] = send_head(static_cast<asio::ip::port_type>(server.port()));
 
     CHECK_FALSE(ec);
-    CHECK_EQ(response.result(), beast::http::status::method_not_allowed);
+    CHECK_EQ(response.result(), beast::http::status::ok);
     CHECK(response.body().empty());
 }

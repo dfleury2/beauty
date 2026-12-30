@@ -51,13 +51,13 @@ TEST_CASE_FIXTURE(MethodsFixture, "Method not allowed")
     SUBCASE("Method without any route") {
         const auto response = send(http::verb::post, "/person/1?name=x");
         CHECK_EQ(response.result(), http::status::method_not_allowed);
-        CHECK_EQ(std::string(response[http::field::allow]), "GET, PUT");
+        CHECK_EQ(std::string(response[http::field::allow]), "GET, HEAD, PUT");
     }
 
     SUBCASE("Method used by another path") {
         const auto response = send(http::verb::delete_, "/person/1");
         CHECK_EQ(response.result(), http::status::method_not_allowed);
-        CHECK_EQ(std::string(response[http::field::allow]), "GET, PUT");
+        CHECK_EQ(std::string(response[http::field::allow]), "GET, HEAD, PUT");
     }
 }
 
