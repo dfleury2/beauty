@@ -79,3 +79,22 @@ TEST_CASE_FIXTURE(TwoServersFixture, "Asynchronous requests to several hosts")
         CHECK_EQ(wait(std::move(last_body)), "first");
     }
 }
+
+// --------------------------------------------------------------------------
+// A server with several virtual hosts needs the port to choose the right one
+// --------------------------------------------------------------------------
+TEST_CASE("The Host header contains the port of the url")
+{
+    beauty::application server_app;
+    beauty::server server(server_app);
+    server.add_route("/").get([](const beauty::request& req, beauty::response& res) {
+        res.body() = std::string(req[beauty::http::field::host]);
+    });
+    server.listen(0, "127.0.0.1");
+    const auto host = "127.0.0.1:" + std::to_string(server.port());
+
+    const auto [ec, response] = beauty::client().get("http://" + host + "/");
+
+    CHECK_FALSE(ec);
+    CHECK_EQ(response.body(), host);
+}

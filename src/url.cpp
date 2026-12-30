@@ -72,8 +72,9 @@ url::url(std::string u) : _url(std::move(u))
         }
     }
     if (!_port_view.empty()) {
-        auto[p, ec] = std::from_chars(&_port_view[0],&_port_view[0] + _port_view.size(), _port);
-        if (ec != std::errc()) {
+        const auto* port_end = _port_view.data() + _port_view.size();
+        auto[parsed_end, ec] = std::from_chars(_port_view.data(), port_end, _port);
+        if (ec != std::errc() || parsed_end != port_end) {
             throw std::runtime_error("Invalid port number " + std::string(_port_view));
         }
     }
@@ -119,6 +120,26 @@ url::operator=(const url& other)
     _query = own_view(other._query);
 
     return *this;
+}
+
+// --------------------------------------------------------------------------
+std::string
+url::host_header() const
+{
+    // An IPv6 address is between brackets, to separate it from the port
+    const bool is_ipv6 = _host.find(':') != std::string_view::npos;
+    std::string header = is_ipv6 ? "[" + host() + "]" : host();
+
+    // The default port of the scheme is implicit
+    constexpr unsigned short http_port = 80;
+    constexpr unsigned short https_port = 443;
+    const bool is_default_port = (is_http() && _port == http_port) || (is_https() && _port == https_port);
+
+    if (!_port_view.empty() && !is_default_port) {
+        header += ":" + std::to_string(_port);
+    }
+
+    return header;
 }
 
 // --------------------------------------------------------------------------

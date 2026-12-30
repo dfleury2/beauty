@@ -60,7 +60,7 @@ private:
             req_ctx->request = std::move(req);
             req_ctx->request.version(11);
             req_ctx->request.target(std::string(url.path()) + std::string(url.query()));
-            req_ctx->request.set(beast::http::field::host, url.host());
+            req_ctx->request.set(beast::http::field::host, url.host_header());
             req_ctx->request.set(beast::http::field::user_agent, BEAUTY_PROJECT_VERSION);
             req_ctx->request.prepare_payload();
 

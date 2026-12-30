@@ -128,6 +128,40 @@ TEST_CASE("Some invalid formats")
 }
 
 // --------------------------------------------------------------------------
+TEST_CASE("Invalid ports")
+{
+    CHECK_THROWS(beauty::url("http://localhost.com:port/"));
+    CHECK_THROWS(beauty::url("http://localhost.com:8080x/"));
+    CHECK_THROWS(beauty::url("http://localhost.com:80 80/"));
+    CHECK_THROWS(beauty::url("http://localhost.com:65536/"));
+    CHECK_THROWS(beauty::url("http://[::1]:8080x/"));
+
+    CHECK_EQ(beauty::url("http://localhost.com:65535/").port(), 65535);
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Host header")
+{
+    SUBCASE("With port") {
+        CHECK_EQ(beauty::url("http://localhost.com:8085/path").host_header(), "localhost.com:8085");
+        CHECK_EQ(beauty::url("http://login:pwd@localhost.com:8085").host_header(), "localhost.com:8085");
+        CHECK_EQ(beauty::url("http://[::1]:8085/").host_header(), "[::1]:8085");
+    }
+
+    SUBCASE("Without port") {
+        CHECK_EQ(beauty::url("http://localhost.com").host_header(), "localhost.com");
+        CHECK_EQ(beauty::url("http://[::1]/").host_header(), "[::1]");
+    }
+
+    SUBCASE("Default port of the scheme") {
+        CHECK_EQ(beauty::url("http://localhost.com:80").host_header(), "localhost.com");
+        CHECK_EQ(beauty::url("https://localhost.com:443").host_header(), "localhost.com");
+        CHECK_EQ(beauty::url("http://localhost.com:443").host_header(), "localhost.com:443");
+        CHECK_EQ(beauty::url("https://localhost.com:80").host_header(), "localhost.com:80");
+    }
+}
+
+// --------------------------------------------------------------------------
 // The URL parts are views on the full URL: a copy must have its own ones.
 // These URLs are short enough to be stored inside the std::string itself, so
 // changing the original overwrites the text without releasing any memory.

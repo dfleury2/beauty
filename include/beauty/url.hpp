@@ -44,6 +44,8 @@ public:
     std::string host() const { return std::string(_host); }
     std::string_view port_view() const { return _port_view; }
     unsigned short   port() const { return _port; }
+    // Value of the Host header of an HTTP request: <host>[:port]
+    std::string host_header() const;
 
     std::string_view path_view() const { return (_path.size() ? _path : "/"); }
     std::string path() const { return std::string(_path.size() ? _path : "/"); }
