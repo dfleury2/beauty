@@ -19,8 +19,6 @@ add_test_executable(
         client
     SOURCES
         ${CLIENT_TEST_SOURCES}
-    INCLUDES
-        ../include
     LIBRARIES
         beauty::beauty
         Boost::json

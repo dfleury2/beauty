@@ -3,8 +3,6 @@ add_test_executable(
         base64
     SOURCES
         test_base64.cpp
-    INCLUDES
-        ../include
     LIBRARIES
         beauty::beauty
 )

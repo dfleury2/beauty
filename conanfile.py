@@ -5,7 +5,7 @@ from conan.tools.build import check_min_cppstd
 
 import os
 
-required_conan_version = ">=1.53.0"
+required_conan_version = ">=2"
 
 class BeautyConan(ConanFile):
     name            = "beauty"
@@ -68,6 +68,10 @@ class BeautyConan(ConanFile):
         if self.options.openssl:
             # dependency of asio in boost, exposed in boost/asio/ssl/detail/openssl_types.hpp
             self.requires("openssl/[>=1.1 <4]", transitive_headers=True, transitive_libs=True)
+
+    def build_requirements(self):
+        if self._build_tests:
+            self.test_requires("doctest/2.5.3")
 
     def validate(self):
         if self.settings.compiler.cppstd:

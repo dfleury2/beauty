@@ -3,8 +3,6 @@ add_test_executable(
         application
     SOURCES
         test_application.cpp
-    INCLUDES
-        ../include
     LIBRARIES
         beauty::beauty
 )

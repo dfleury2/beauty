@@ -3,8 +3,6 @@ add_test_executable(
         attributes
     SOURCES
         test_attributes.cpp
-    INCLUDES
-        ../include
     LIBRARIES
         beauty::beauty
 )

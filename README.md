@@ -311,7 +311,9 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-Hope your the dependencies are found on your Linux.
+Hope your the dependencies are found on your Linux. The unit tests are built by default and need
+[doctest](https://github.com/doctest/doctest) (`doctest-dev` on Debian and Ubuntu), add
+`-DBUILD_TESTING=OFF` if you do not have it.
 
 If you want to disable openssl:
 ```shell

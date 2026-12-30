@@ -3,8 +3,6 @@ add_test_executable(
         router
     SOURCES
         test_router.cpp
-    INCLUDES
-        ../include
     LIBRARIES
         beauty::beauty
 )

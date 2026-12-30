@@ -1,3 +1,5 @@
+find_package(doctest CONFIG REQUIRED)
+
 include(CMakeHelper.cmake)
 
 if (NOT TARGET tests)

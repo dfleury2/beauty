@@ -3,8 +3,6 @@ add_test_executable(
         route
     SOURCES
         test_route.cpp
-    INCLUDES
-        ../include
     LIBRARIES
         beauty::beauty
 )

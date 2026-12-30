@@ -1,6 +1,5 @@
 add_library(beauty
     ../include/beauty/acceptor.hpp
-    ../include/beauty/acceptor.hpp
     ../include/beauty/application.hpp
     ../include/beauty/attributes.hpp
     ../include/beauty/beauty.hpp

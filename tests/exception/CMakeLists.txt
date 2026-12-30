@@ -3,8 +3,6 @@ add_test_executable(
         exception
     SOURCES
         test_exception.cpp
-    INCLUDES
-        ../include
     LIBRARIES
         beauty::beauty
 )

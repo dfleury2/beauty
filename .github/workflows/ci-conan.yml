@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        conan_version: [1.64.1, 2.33.0]
+        conan_version: [2.33.0]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,10 +32,6 @@ jobs:
 
       - name: Install Conan
         run: python -m pip install conan==${{ matrix.conan_version }}
-
-      - name: Detect Conan 1.x profile
-        if: matrix.conan_version == '1.64.1'
-        run: conan profile new --detect --force gcc-13
 
       - name: Detect Conan 2.x profile
         if: matrix.conan_version == '2.33.0'

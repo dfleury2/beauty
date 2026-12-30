@@ -18,9 +18,7 @@ function(add_test_executable)
         target_include_directories(${TARGET_NAME} PRIVATE ${ARG_INCLUDES})
     endif()
 
-    if (ARG_LIBRARIES)
-        target_link_libraries(${TARGET_NAME} PRIVATE ${ARG_LIBRARIES})
-    endif()
+    target_link_libraries(${TARGET_NAME} PRIVATE doctest::doctest ${ARG_LIBRARIES})
 
     set_target_properties(${TARGET_NAME}
         PROPERTIES
