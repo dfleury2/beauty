@@ -122,6 +122,11 @@ acceptor::on_accept(boost::system::error_code ec)
         return; // Nothing to do anymore
     }
 
+    // Accepted just before stop(), the router may be destroyed
+    if (!_acceptor.is_open()) {
+        return;
+    }
+
     if (ec) {
         fail(ec, "accept");
         // Usually temporary (too many open files), it must not stop the server

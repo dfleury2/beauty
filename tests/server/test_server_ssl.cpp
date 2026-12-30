@@ -18,6 +18,7 @@
 #include <fstream>
 #include <future>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -332,6 +333,57 @@ TEST_CASE("HTTPS client reconnection")
         CHECK_NE(get("/slow", short_timeout, true), "alive");
         CHECK_EQ(get("/", timeout, true), "alive");
     }
+}
+
+// --------------------------------------------------------------------------
+// The application may live longer than the server: the connections still open
+// must be closed with the server, without using its routes afterwards
+// --------------------------------------------------------------------------
+TEST_CASE("TLS connections still open when the server is destroyed")
+{
+    constexpr auto timeout = std::chrono::seconds(2);
+
+    std::promise<void> connected;
+    int disconnect_count = 0;
+
+    std::optional<beauty::application> app(std::in_place, make_certificates());
+    std::optional<beauty::server> server(std::in_place, *app);
+    beauty::ws_handler handler;
+    handler.on_connect = [&connected](const beauty::ws_context&) { connected.set_value(); };
+    handler.on_disconnect = [&disconnect_count](const beauty::ws_context&) { ++disconnect_count; };
+    server->add_route("/ws").ws(std::move(handler));
+    server->listen(0, "127.0.0.1");
+    const asio::ip::tcp::endpoint endpoint(
+        asio::ip::make_address("127.0.0.1"), server->endpoint().port());
+
+    // An HTTPS connection waiting for its next request, and a WebSocket
+    asio::io_context client_ioc;
+    asio::ssl::context client_context(asio::ssl::context::tls_client);
+    asio::ssl::stream<asio::ip::tcp::socket> https_client(client_ioc, client_context);
+    https_client.next_layer().connect(endpoint);
+    https_client.handshake(asio::ssl::stream_base::client);
+
+    beast::websocket::stream<asio::ssl::stream<asio::ip::tcp::socket>> ws_client(client_ioc, client_context);
+    beast::get_lowest_layer(ws_client).connect(endpoint);
+    ws_client.next_layer().handshake(asio::ssl::stream_base::client);
+    ws_client.handshake("127.0.0.1", "/ws");
+    REQUIRE(connected.get_future().wait_for(timeout) == std::future_status::ready);
+
+    // Closed with the server, even if the application is started again
+    server.reset();
+    CHECK_EQ(disconnect_count, 1);
+    app->start();
+
+    char byte = 0;
+    boost::system::error_code ec;
+    https_client.read_some(asio::buffer(&byte, sizeof(byte)), ec);
+    CHECK(ec);
+    beast::flat_buffer buffer;
+    ws_client.read(buffer, ec);
+    CHECK(ec);
+
+    app.reset();
+    CHECK_EQ(disconnect_count, 1);
 }
 
 #endif

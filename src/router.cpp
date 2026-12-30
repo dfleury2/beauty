@@ -4,6 +4,12 @@
 
 namespace beauty {
 // --------------------------------------------------------------------------
+router::~router()
+{
+    _connections.abandon_all();
+}
+
+// --------------------------------------------------------------------------
 void
 router::add_route(beast::http::verb v, route&& r)
 {

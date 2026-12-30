@@ -8,6 +8,7 @@ add_test_executable(
         test_reset_client.cpp
         test_route_exception.cpp
         test_server.cpp
+        test_server_lifetime.cpp
         test_server_ssl.cpp
         test_timeout.cpp
         test_websocket_session_reset.cpp

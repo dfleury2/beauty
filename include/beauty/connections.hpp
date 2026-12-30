@@ -1,0 +1,48 @@
+#pragma once
+
+#include <beauty/export.hpp>
+
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+
+namespace beauty {
+class connections;
+
+// --------------------------------------------------------------------------
+// HTTP or WebSocket connection of a server, it uses the routes of this server
+// --------------------------------------------------------------------------
+class BEAUTY_EXPORT connection {
+public:
+    connection() = default;
+    virtual ~connection();
+
+    connection(const connection&) = delete;
+    connection& operator=(const connection&) = delete;
+
+    // The routes are about to be destroyed: they must not be used afterwards
+    virtual void abandon() = 0;
+
+private:
+    friend class connections;
+    connections* _connections{nullptr}; // Null if not registered
+};
+
+// --------------------------------------------------------------------------
+// Open connections of a server. They belong to the io_context, which may live
+// longer than the server: they are only observed here.
+// --------------------------------------------------------------------------
+class BEAUTY_EXPORT connections {
+public:
+    void add(const std::shared_ptr<connection>& connection);
+    void remove(connection* connection);
+
+    // No handler of these connections must be running
+    void abandon_all();
+
+private:
+    std::unordered_map<connection*, std::weak_ptr<connection>> _opened;
+    std::mutex _mutex; // Protects _opened: the connections are opened and closed by any worker
+};
+
+}

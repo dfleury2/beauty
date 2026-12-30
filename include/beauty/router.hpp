@@ -1,5 +1,6 @@
 #pragma once
 
+#include <beauty/connections.hpp>
 #include <beauty/route.hpp>
 #include <beauty/export.hpp>
 
@@ -18,7 +19,13 @@ class BEAUTY_EXPORT router {
 public:
     using routes = std::unordered_map<beast::http::verb, std::vector<route>>;
 
+    router() = default;
+    ~router();
+
     void add_route(beast::http::verb v, route&& r);
+
+    // Connections using these routes, abandoned when the router is destroyed
+    [[nodiscard]] beauty::connections& connections() const noexcept { return _connections; }
 
     routes::const_iterator find(beast::http::verb v) const noexcept {
         return _routes.find(v);
@@ -58,6 +65,7 @@ private:
     std::uint64_t _body_limit{default_body_limit};
     std::chrono::steady_clock::duration _timeout{default_timeout};
     bool        _expose_exceptions{true};
+    mutable beauty::connections _connections;
 };
 
 }

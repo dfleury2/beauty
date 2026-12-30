@@ -2,6 +2,7 @@
 
 #include <beauty/version.hpp>
 #include <beauty/utils.hpp>
+#include <beauty/connections.hpp>
 #include <beauty/route.hpp>
 #include <beauty/websocket_context.hpp>
 
@@ -38,6 +39,7 @@ public:
 template<class Stream>
 class basic_websocket_session :
         public websocket_session,
+        public connection,
         public std::enable_shared_from_this<basic_websocket_session<Stream>> {
 public:
     // The stream executor must be a strand: it serializes all the session operations
@@ -48,9 +50,16 @@ public:
 
     ~basic_websocket_session() override
     {
-        if (!_ws_context.uuid.empty()) {
-            _route.disconnect(_ws_context);
-        }
+        disconnect();
+    }
+
+    // Close the connection, the route must not be used anymore
+    void abandon() override
+    {
+        disconnect();
+
+        boost::system::error_code ec;
+        tcp_socket(beast::get_lowest_layer(_websocket)).close(ec);
     }
 
     void run(const beauty::request& req)
@@ -113,10 +122,28 @@ private:
     static asio::ip::tcp::socket& tcp_socket(asio::ip::tcp::socket& socket) { return socket; }
     static asio::ip::tcp::socket& tcp_socket(beast::tcp_stream& stream) { return stream.socket(); }
 
+    // False once abandoned, even if a handler was already waiting to be run
+    [[nodiscard]] bool is_open() { return tcp_socket(beast::get_lowest_layer(_websocket)).is_open(); }
+
+    // Notify the user, only once
+    void disconnect()
+    {
+        if (_ws_context.uuid.empty()) {
+            return;
+        }
+
+        _route.disconnect(_ws_context);
+        _ws_context.uuid.clear();
+    }
+
     void on_accept(beast::error_code ec)
     {
         if (ec) {
             return fail(ec, "accept");
+        }
+
+        if (!is_open()) {
+            return;
         }
 
         _ws_context.ws_session = this->shared_from_this();
@@ -147,6 +174,10 @@ private:
 
         if (ec) {
             return fail(ec, "read");
+        }
+
+        if (!is_open()) {
+            return;
         }
 
         _route.receive(_ws_context, static_cast<const char*>(_buffer.cdata().data()), _buffer.size(), _websocket.got_text());

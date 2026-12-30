@@ -31,7 +31,7 @@ namespace beauty {
 // Handles an HTTP/S server connection
 //---------------------------------------------------------------------------
 template<bool SSL>
-class session : public std::enable_shared_from_this<session<SSL>>
+class session : public connection, public std::enable_shared_from_this<session<SSL>>
 {
 public:
     using stream_type = std::conditional_t<SSL,
@@ -62,6 +62,8 @@ public:
     // Start the asynchronous operation
     void run()
     {
+        _router.connections().add(this->shared_from_this());
+
         if constexpr(SSL) {
 #if BEAUTY_ENABLE_OPENSSL
             // Perform the SSL handshake
@@ -86,8 +88,19 @@ public:
         do_read();
     }
 
+    // Close the connection, the router must not be used anymore
+    void abandon() override
+    {
+        boost::system::error_code ec;
+        _socket.socket().close(ec);
+    }
+
     void do_read()
     {
+        if (!is_open()) {
+            return;
+        }
+
         //std::cout << "session: do read" << std::endl;
         // Make a new request_parser before reading
         _request_parser = std::make_unique<beast::http::request_parser<beast::http::string_body>>();
@@ -124,6 +137,10 @@ public:
 
         if (ec) {
             return fail(ec, "read header");
+        }
+
+        if (!is_open()) {
+            return;
         }
 
         const auto& header = _request_parser->get();
@@ -179,6 +196,10 @@ public:
 
         if (ec) {
             return fail(ec, "read");
+        }
+
+        if (!is_open()) {
+            return;
         }
 
         if (!_request_parser->is_done()) {
@@ -270,6 +291,10 @@ public:
 
     void do_close()
     {
+        if (!is_open()) {
+            return;
+        }
+
         //std::cout << "session: do close, Shutdown the connection" << std::endl;
         if constexpr(SSL) {
             // Perform the SSL shutdown, the client may never answer
@@ -348,11 +373,11 @@ private:
                         // It has its own timeouts.
                         _socket.expires_never();
                         if constexpr(SSL) {
-                            std::make_shared<basic_websocket_session<stream_type>>(
-                                std::move(_stream), route)->run(_request);
+                            run_websocket(std::make_shared<basic_websocket_session<stream_type>>(
+                                std::move(_stream), route));
                         } else {
-                            std::make_shared<basic_websocket_session<socket_type>>(
-                                std::move(_socket), route)->run(_request);
+                            run_websocket(std::make_shared<basic_websocket_session<socket_type>>(
+                                std::move(_socket), route));
                         }
                         return nullptr;
                      }
@@ -386,6 +411,16 @@ private:
         }
 
         return helper::not_found(_request);
+    }
+
+    // False once abandoned, even if a handler was already waiting to be run
+    [[nodiscard]] bool is_open() { return _socket.socket().is_open(); }
+
+    template<class WebsocketSession>
+    void run_websocket(const std::shared_ptr<WebsocketSession>& websocket_session)
+    {
+        _router.connections().add(websocket_session);
+        websocket_session->run(_request);
     }
 
     std::shared_ptr<response>
