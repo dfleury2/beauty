@@ -150,14 +150,20 @@ install(
 include(GNUInstallDirs)
 
 install(TARGETS beauty
-    EXPORT BeautyConfig
+    EXPORT BeautyTargets
     ARCHIVE  DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY  DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME  DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-install(EXPORT BeautyConfig
-    FILE BeautyConfig.cmake
+install(EXPORT BeautyTargets
+    FILE BeautyTargets.cmake
     NAMESPACE beauty::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/beauty
+)
+
+# Used by find_package(Beauty), it finds the dependencies before loading the targets
+configure_file(./BeautyConfig.cmake.in ${CMAKE_BINARY_DIR}/src/BeautyConfig.cmake @ONLY)
+install(FILES "${CMAKE_BINARY_DIR}/src/BeautyConfig.cmake"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/beauty
 )

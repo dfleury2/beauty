@@ -1,0 +1,14 @@
+# The installed targets reference those of the Beauty dependencies: find them first
+include(CMakeFindDependencyMacro)
+
+find_dependency(Boost CONFIG COMPONENTS json)
+
+if(@BEAUTY_ENABLE_OPENSSL@)
+    find_dependency(OpenSSL)
+endif()
+
+if(UNIX)
+    find_dependency(Threads)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/BeautyTargets.cmake")
