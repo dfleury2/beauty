@@ -9,6 +9,7 @@
 #include <boost/asio/ssl.hpp>
 #endif
 
+#include <algorithm>
 #include <deque>
 #include <atomic>
 #include <memory>
@@ -31,8 +32,8 @@ public:
 private:
     // Store all information on a request
     struct request_context {
-        explicit request_context(asio::io_context& ioc) :
-            timer(ioc)
+        explicit request_context(const asio::any_io_executor& executor) :
+            timer(executor)
         {
             response.body_limit(1024 * 1024 * 1024); // 1Go
         }
@@ -46,11 +47,11 @@ private:
         client::client_cb       cb;
 
         static
-        std::shared_ptr<request_context> Create(asio::io_context& ioc, beauty::request&& req,
+        std::shared_ptr<request_context> Create(const asio::any_io_executor& executor, beauty::request&& req,
                 const beauty::url& url, const beauty::duration& d, std::optional<client::client_cb> cb = {}) {
 
             // Create a request context to pass on each callback
-            auto req_ctx = std::make_shared<request_context>(ioc);
+            auto req_ctx = std::make_shared<request_context>(executor);
 
             req_ctx->url = url;
 
@@ -77,20 +78,18 @@ private:
 public:
     template<bool U = SSL, typename std::enable_if_t<!U, int> = 0>
     explicit session_client(asio::io_context& ioc) :
-            _ioc(ioc),
-            _resolver(_ioc),
-            _socket(_ioc),
-          _strand(asio::make_strand(ioc))
+            _strand(asio::make_strand(ioc)),
+            _resolver(_strand),
+            _socket(_strand)
     {}
 
 #if BEAUTY_ENABLE_OPENSSL
     template<bool U = SSL, typename std::enable_if_t<U, int> = 0>
     session_client(asio::io_context& ioc, asio::ssl::context& ctx) :
-            _ioc(ioc),
-            _resolver(_ioc),
-            _socket(_ioc),
-            _stream(ioc, ctx),
-          _strand(asio::make_strand(ioc))
+            _strand(asio::make_strand(ioc)),
+            _resolver(_strand),
+            _socket(_strand),
+            _stream(_strand, ctx)
     {}
 #endif
 
@@ -99,7 +98,7 @@ public:
     void run(beauty::request&& req, const beauty::url& url, const beauty::duration& d)
     {
         // Create a request context to pass on each callback
-        auto req_ctx = request_context::Create(_ioc, std::move(req), url, d);
+        auto req_ctx = request_context::Create(_strand, std::move(req), url, d);
 
         run(req_ctx);
     }
@@ -109,13 +108,19 @@ public:
             client::client_cb&& cb)
     {
         // Create a request context to pass on each callback
-        auto req_ctx = request_context::Create(_ioc, std::move(req), url, d, std::move(cb));
+        auto req_ctx = request_context::Create(_strand, std::move(req), url, d, std::move(cb));
 
         run(req_ctx);
     }
 
-    // Start the asynchronous request
+    // Start the asynchronous request. Always deferred: it can be called from any
+    // thread, or from the callback of another request.
     void run(std::shared_ptr<request_context> req_ctx)
+    {
+        asio::post(_strand, [me = this->shared_from_this(), req_ctx] { me->start(req_ctx); });
+    }
+
+    void start(const std::shared_ptr<request_context>& req_ctx)
     {
         if (req_ctx->timer.expiry() != asio::steady_timer::time_point()) {
             req_ctx->timer.async_wait(
@@ -124,7 +129,6 @@ public:
                 });
         }
 
-        std::lock_guard guard{_requests_mtx};
         bool connection_required = false;
         if constexpr(SSL) {
             //std::cout << "session_client:" << __LINE__ << " : Connection required ? " << _requests.empty() << " && " << !_stream.next_layer().is_open() << std::endl;
@@ -162,11 +166,13 @@ public:
             {
                 boost::system::error_code ec{static_cast<int>(::ERR_get_error()),
                                              boost::asio::error::get_ssl_category()};
-                return fail(**_requests.begin(), ec, "set_tlsext_hostname");
+                return on_error(ec, "set_tlsext_hostname");
             }
         }
 #endif
         _pending_request = true;
+        _is_connection_reused = false;
+        _buffer.clear();
 
         // Get port or the default one
         auto port_view = (*_requests.begin())->url.port_view();
@@ -193,9 +199,8 @@ public:
             const asio::ip::tcp::resolver::results_type& results)
     {
         //std::cout << "session_client:" << __LINE__ << " : on_resolve" << std::endl;
-        if (ec) {
-            std::lock_guard guard{_requests_mtx};
-            return fail(**_requests.begin(), ec, "resolve");
+        if (ec || _requests.front()->too_late) {
+            return on_error(ec, "resolve");
         }
 
         // Make the connection on the IP address we get from a lookup
@@ -242,12 +247,7 @@ public:
     {
         //std::cout << "session_client:" << __LINE__ << " : on_connect" << std::endl;
         if (ec) {
-            std::lock_guard guard{_requests_mtx};
-
-            auto req_ctx = *_requests.begin();
-            req_ctx->timer.cancel(); // will call on_timer with operator_cancelled
-
-            return fail(**_requests.begin(), ec, "connect");
+            return on_error(ec, "connect");
         }
 
         if constexpr(SSL) {
@@ -261,7 +261,6 @@ public:
 #endif
         }
         else {
-            std::lock_guard guard{_requests_mtx};
             do_write();
         }
     }
@@ -269,11 +268,9 @@ public:
     void
     on_handshake(boost::system::error_code ec) {
         if(ec) {
-            std::lock_guard guard{_requests_mtx};
-            return fail(**_requests.begin(), ec, "handshake");
+            return on_error(ec, "handshake");
         }
 
-        std::lock_guard guard{_requests_mtx};
         do_write();
     }
 
@@ -281,7 +278,6 @@ public:
     do_write() {
         //std::cout << "session_client:" << __LINE__ << " :do write" << std::endl;
 
-        // No lock here, done before the call of do_write
         if (_requests.empty()) {
             //std::cout << "session_client:" << __LINE__ << " : ... nothing to do" << std::endl;
             _pending_request = false;
@@ -316,10 +312,8 @@ public:
     on_write(boost::system::error_code ec, std::size_t)
     {
         //std::cout << "session_client:" << __LINE__ << " : on_write" << std::endl;
-        std::lock_guard guard{_requests_mtx};
-
         if (ec) {
-            return fail(**_requests.begin(), ec, "write");
+            return on_error(ec, "write");
         }
 
         // Receive the HTTP response
@@ -348,11 +342,11 @@ public:
     {
         //std::cout << "session_client:" << __LINE__ << " : on_read" << std::endl;
 
-        std::lock_guard guard{_requests_mtx};
         auto req_ctx = *_requests.begin();
 
-        if (ec) {
-            if (ec == beauty::http::error::end_of_stream) {
+        if (ec || req_ctx->too_late) {
+            // Only a reused connection: a server closing a new one would be retried forever
+            if (ec == beauty::http::error::end_of_stream && _is_connection_reused && !req_ctx->too_late) {
                 // This is the only way to get an error on connection close from server
                 // Like a keep alive which was closed
                 //std::cout << "session_client:" << __LINE__ << " : on_read - end of stream detected, trying to reconnect" << std::endl;
@@ -363,19 +357,20 @@ public:
                 return;
             }
             else {
-                return fail(**_requests.begin(), ec, "read");
+                return on_error(ec, "read");
             }
         }
 
         _requests.pop_front();
         _pending_request = false;
+        _is_connection_reused = true;
 
         req_ctx->timer.cancel(); // will call on_timer with operator_cancelled
 
         // The server closes the connection after this response (Connection: close)
         const bool connection_closed = !req_ctx->response.keep_alive();
 
-        // Complete the request only once: the timeout may have completed it on another thread
+        // Complete the request only once
         if (!req_ctx->too_late.exchange(true)) {
             if (req_ctx->cb) {
                 _response = req_ctx->response.release();
@@ -405,22 +400,30 @@ public:
     {
         //std::cout << "session_client:" << __LINE__ << " : on_timer" << std::endl;
         if (!ec && !req_ctx->too_late) {
+            if (req_ctx == _requests.front()) {
+                // End its current operation, on_error() then starts the next request
+                _resolver.cancel();
+                abort_connection();
+            }
+            else {
+                // Still waiting, it must not be sent
+                _requests.erase(std::find(_requests.begin(), _requests.end(), req_ctx));
+            }
+
             fail(*req_ctx, boost::system::error_code(boost::system::errc::timed_out,
                     boost::system::system_category()),
                     "timeout");
-
-            req_ctx->too_late = true;
         }
     }
 
     beauty::response& response() { return _response; }
 
 private:
-    asio::io_context&       _ioc;
+    // Serializes all the session operations: used by the resolver, the socket and the timers
+    asio::strand<asio::io_context::executor_type> _strand;
     asio::ip::tcp::resolver _resolver;
     asio::ip::tcp::socket   _socket;
-    stream_type                                   _stream = {};
-    asio::strand<asio::io_context::executor_type> _strand;
+    stream_type             _stream = {};
 
     beast::flat_buffer      _buffer;
 
@@ -428,9 +431,9 @@ private:
     beauty::response        _response;
 
     // Asynchronous request - wait for connection
-    std::mutex              _requests_mtx;
     std::deque<std::shared_ptr<request_context>> _requests;
     std::atomic_bool        _pending_request{false};
+    bool                    _is_connection_reused{false}; // Has already received a response
 
 private:
     void close_connection() {
@@ -448,8 +451,36 @@ private:
         }
     }
 
+    // Close the socket without waiting for the server
+    void abort_connection() {
+        boost::system::error_code ec;
+        if constexpr(SSL) {
+#if BEAUTY_ENABLE_OPENSSL
+            _stream.lowest_layer().close(ec);
+#endif
+        }
+        else {
+            _socket.close(ec);
+        }
+    }
+
+    // The current request failed: go on with the next one, on a new connection
+    void on_error(boost::system::error_code ec, const char* msg) {
+        const auto req_ctx = _requests.front();
+        _requests.pop_front();
+        _pending_request = false;
+        req_ctx->timer.cancel(); // will call on_timer with operator_cancelled
+
+        abort_connection();
+        if (!_requests.empty()) {
+            do_resolve();
+        }
+
+        fail(*req_ctx, ec, msg);
+    }
+
     void fail(request_context& req_ctx, boost::system::error_code ec, const char* msg /* not used */) {
-        // Complete the request only once: the response may have completed it on another thread
+        // Complete the request only once: its timeout may have completed it before
         if (req_ctx.too_late.exchange(true)) {
             return;
         }

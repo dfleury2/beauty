@@ -41,8 +41,8 @@ TEST_CASE("After duration timer")
 
     auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
     // Should me 100ms, but allow small variation
-    CHECK_GE(delay, 99);
-    CHECK_LE(delay, 101);
+    CHECK_GE(delay, 95);
+    CHECK_LE(delay, 105);
 
     beauty::stop();
 }

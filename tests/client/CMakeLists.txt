@@ -3,6 +3,7 @@ set(CLIENT_TEST_SOURCES
     test_client.cpp
     test_client_disconnected.cpp
     test_client_hosts.cpp
+    test_client_queue.cpp
     test_client_swagger.cpp
     test_ws_client.cpp
 )
