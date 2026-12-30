@@ -5,15 +5,21 @@
 #include <beauty/application.hpp>
 #include <beauty/client.hpp>
 #include <beauty/server.hpp>
+#include <beauty/websocket_session.hpp>
 
 #include <boost/asio/ssl.hpp>
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <deque>
 #include <fstream>
 #include <future>
 #include <iterator>
+#include <mutex>
 #include <string>
+#include <utility>
 
 namespace asio = boost::asio;
 
@@ -232,6 +238,110 @@ TEST_CASE("TLS versions accepted by the client")
     CHECK(is_accepted(TLS1_2_VERSION));
     CHECK_FALSE(is_accepted(TLS1_1_VERSION));
     CHECK_FALSE(is_accepted(TLS1_VERSION));
+}
+
+// --------------------------------------------------------------------------
+// WebSocket echo server, and a client which records its events
+// --------------------------------------------------------------------------
+struct WebsocketSslFixture : ClientSslFixture
+{
+    WebsocketSslFixture()
+    {
+        beauty::ws_handler echo;
+        echo.on_receive = [](const beauty::ws_context& context, const char* data, std::size_t size, bool) {
+            if (auto session = context.ws_session.lock()) {
+                session->send(context.attributes["token"].as_string() + ":" + std::string(data, size));
+            }
+        };
+        server.add_route("/echo").ws(std::move(echo));
+        listen();
+    }
+
+    // The handlers use the events: no more call after this
+    ~WebsocketSslFixture() { client_app.stop(); }
+
+    void connect(const std::string& host)
+    {
+        beauty::ws_handler handler;
+        handler.on_connect = [this](const beauty::ws_context&) { add_event("connected"); };
+        handler.on_receive = [this](const beauty::ws_context&, const char* data, std::size_t size, bool) {
+            add_event(std::string(data, size));
+        };
+        handler.on_error = [this](boost::system::error_code, const char* what) { add_event(what); };
+
+        client.ws("wss://" + host + ":" + std::to_string(server.port()) + "/echo?token=abc",
+            std::move(handler));
+    }
+
+    void add_event(const std::string& event)
+    {
+        const std::lock_guard lock(mutex);
+        events.push_back(event);
+        event_added.notify_one();
+    }
+
+    // Empty if nothing happens in time
+    std::string next_event()
+    {
+        constexpr auto timeout = std::chrono::seconds(5);
+
+        std::unique_lock lock(mutex);
+        if (!event_added.wait_for(lock, timeout, [this] { return !events.empty(); })) {
+            return {};
+        }
+
+        const auto event = events.front();
+        events.pop_front();
+
+        return event;
+    }
+
+    std::mutex mutex;
+    std::condition_variable event_added;
+    std::deque<std::string> events;
+};
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WebsocketSslFixture, "Secure websocket client accepts a verified server")
+{
+    trust_test_authority();
+
+    connect("localhost");
+    REQUIRE_EQ(next_event(), "connected");
+
+    client.ws_send("hello");
+    CHECK_EQ(next_event(), "abc:hello");
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WebsocketSslFixture, "Secure websocket client refuses a server which is not verified")
+{
+    SUBCASE("Unknown authority") {
+        connect("localhost");
+    }
+
+    SUBCASE("Certificate of another host") {
+        trust_test_authority();
+        connect("127.0.0.1");
+    }
+
+    CHECK_EQ(next_event(), "ssl handshake");
+}
+
+// --------------------------------------------------------------------------
+// A TLS session cannot be used again: each connection needs a new one
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WebsocketSslFixture, "Secure websocket client can connect again after an error")
+{
+    connect("localhost");
+    REQUIRE_EQ(next_event(), "ssl handshake");
+
+    trust_test_authority();
+    client.ws_connect();
+    REQUIRE_EQ(next_event(), "connected");
+
+    client.ws_send("hello");
+    CHECK_EQ(next_event(), "abc:hello");
 }
 
 #if defined(_WIN32)

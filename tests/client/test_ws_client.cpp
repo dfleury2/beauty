@@ -200,3 +200,23 @@ TEST_CASE("Websocket client - query string received by the server")
     // The server session uses the routes: wait for its end before destroying the server
     CHECK(disconnected.get_future().wait_for(timeout) == std::future_status::ready);
 }
+
+#if !BEAUTY_ENABLE_OPENSSL
+// --------------------------------------------------------------------------
+// Never connected without the encryption asked by the user
+// --------------------------------------------------------------------------
+TEST_CASE("Websocket client - secure url without OpenSSL")
+{
+    std::string error;
+    beauty::ws_handler handler;
+    handler.on_error = [&error](boost::system::error_code, const char* what) { error = what; };
+
+    beauty::application client_app;
+    beauty::client client(client_app);
+    client.ws("wss://127.0.0.1/", std::move(handler));
+    client.ws_connect(); // Nothing to connect
+    client_app.stop();
+
+    CHECK_EQ(error, "OpenSSL is not activated");
+}
+#endif

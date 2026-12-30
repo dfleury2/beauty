@@ -8,9 +8,17 @@
 #include <boost/beast/websocket.hpp>
 #include <boost/asio.hpp>
 
+#if BEAUTY_ENABLE_OPENSSL
+#include <boost/asio/ssl.hpp>
+#include <boost/beast/websocket/ssl.hpp>
+#endif
+
+#include <chrono>
 #include <iostream>
 #include <memory>
 #include <deque>
+#include <type_traits>
+#include <utility>
 
 namespace asio = boost::asio;
 namespace beast = boost::beast;
@@ -18,18 +26,21 @@ namespace beast = boost::beast;
 namespace beauty {
 
 // --------------------------------------------------------------------------
-// Handles a WebSocket server connection
+// Handles a WebSocket client connection, over a TCP or a TLS stream
 // --------------------------------------------------------------------------
-class websocket_client : public std::enable_shared_from_this<websocket_client> {
+template<class Stream>
+class basic_websocket_client : public std::enable_shared_from_this<basic_websocket_client<Stream>> {
 public:
-    websocket_client(asio::io_context& ioc, url&& url, ws_handler&& handler) :
+    // A TLS stream also needs its asio::ssl::context
+    template<class... StreamArgs>
+    basic_websocket_client(asio::io_context& ioc, url&& url, ws_handler&& handler, StreamArgs&&... stream_args) :
             _resolver(asio::make_strand(ioc)),
-            _websocket(asio::make_strand(ioc)),
+            _websocket(asio::make_strand(ioc), std::forward<StreamArgs>(stream_args)...),
             _url(std::move(url)),
             _ws_handler(std::move(handler))
     {}
 
-    ~websocket_client()
+    ~basic_websocket_client()
     {
         if (_websocket.is_open()) {
             boost::system::error_code ec;
@@ -42,7 +53,7 @@ public:
         // Get port or the default one
         auto port_view = _url.port_view();
         if (port_view.empty()) {
-            port_view = "80";
+            port_view = is_ssl ? "443" : "80";
         }
 
         _resolver.async_resolve(
@@ -61,7 +72,12 @@ public:
                 });
     }
 
+    [[nodiscard]] const beauty::url& target_url() const { return _url; }
+    [[nodiscard]] const ws_handler& handler() const { return _ws_handler; }
+
 private:
+    static constexpr bool is_ssl = !std::is_same_v<Stream, beast::tcp_stream>;
+
     void on_resolve(beast::error_code ec, asio::ip::tcp::resolver::results_type results) {
         if (ec) {
             return fail(ec, "resolve");
@@ -80,11 +96,57 @@ private:
             return fail(ec, "connect");
         }
 
+        if constexpr(is_ssl) {
+            this->do_ssl_handshake();
+        } else {
+            do_handshake();
+        }
+    }
+
+#if BEAUTY_ENABLE_OPENSSL
+    void do_ssl_handshake() {
+        constexpr auto timeout = std::chrono::seconds(30); // As the websocket handshake
+        auto& stream = _websocket.next_layer();
+
+        // The certificate must be the one of this host, not only a valid one
+        const auto host = _url.host();
+        stream.set_verify_callback(asio::ssl::host_name_verification(host));
+
+        // Set SNI Hostname (many hosts need this to handshake successfully)
+        if (!SSL_set_tlsext_host_name(stream.native_handle(), host.c_str())) {
+            const beast::error_code ec{static_cast<int>(::ERR_get_error()), asio::error::get_ssl_category()};
+            return fail(ec, "set_tlsext_hostname");
+        }
+
+        beast::get_lowest_layer(_websocket).expires_after(timeout);
+        stream.async_handshake(
+                asio::ssl::stream_base::client,
+                [me = this->shared_from_this()](auto ec) {
+                    me->on_ssl_handshake(ec);
+                });
+    }
+
+    void on_ssl_handshake(beast::error_code ec) {
+        if (ec) {
+            return fail(ec, "ssl handshake");
+        }
+
+        // The websocket stream has its own timeouts
+        beast::get_lowest_layer(_websocket).expires_never();
+
+        do_handshake();
+    }
+#endif
+
+    void do_handshake() {
+        beast::error_code ec;
+        const auto& socket = beast::get_lowest_layer(_websocket).socket();
+
         //_ws_context.ws_session = shared_from_this();
         // The peer may already have reset the connection: do not throw
-        _ws_context.remote_endpoint = _websocket.next_layer().socket().remote_endpoint(ec);
+        _ws_context.remote_endpoint = socket.remote_endpoint(ec);
         if (!ec) {
-            _ws_context.local_endpoint = _websocket.next_layer().socket().local_endpoint(ec);
+            _ws_context.local_endpoint = socket.local_endpoint(ec);
         }
         if (ec) {
             return fail(ec, "endpoint");
@@ -214,7 +276,7 @@ private:
 
 private:
     asio::ip::tcp::tcp::resolver _resolver;
-    beast::websocket::stream<beast::tcp_stream> _websocket;
+    beast::websocket::stream<Stream> _websocket;
     beast::flat_buffer _buffer;
     url _url;
     ws_handler _ws_handler;
@@ -227,5 +289,10 @@ private:
 
     std::deque<message> _queue;
 };
+
+using websocket_client = basic_websocket_client<beast::tcp_stream>;
+#if BEAUTY_ENABLE_OPENSSL
+using websocket_client_ssl = basic_websocket_client<asio::ssl::stream<beast::tcp_stream>>;
+#endif
 
 }

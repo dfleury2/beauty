@@ -246,7 +246,11 @@ private:
 #endif
 
     // Websocket management
+    // Only one is used, according to the URL
     std::shared_ptr<websocket_client> _websocket_client;
+#if BEAUTY_ENABLE_OPENSSL
+    std::shared_ptr<websocket_client_ssl> _websocket_client_ssl;
+#endif
 };
 
 }

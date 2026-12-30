@@ -7,8 +7,16 @@
 
 #include "session_client.hpp"
 
+#include <mutex>
+
 namespace beauty
 {
+#if BEAUTY_ENABLE_OPENSSL
+// Not a member: a client can be copied
+static std::mutex websocket_client_ssl_mutex;
+#endif
+
+// --------------------------------------------------------------------------
 client::client() :
         _app(beauty::application::Instance())
 {}
@@ -264,23 +272,40 @@ client::ws(const std::string& url, ws_handler&& handler)
             _app.start();
         }
 
+        _websocket_client.reset();
+#if BEAUTY_ENABLE_OPENSSL
+        _websocket_client_ssl.reset();
+#endif
+
         // Each call opens a new connection. The handler is copied: it is still
         // needed below to report an error
-        _websocket_client = std::make_shared<websocket_client>(
-                _app.ioc(),
-                beauty::url(url),
-                ws_handler(handler));
-
-        ws_connect();
+        beauty::url ws_url(url);
+        if (ws_url.is_wss()) {
+#if BEAUTY_ENABLE_OPENSSL
+            _websocket_client_ssl = std::make_shared<websocket_client_ssl>(
+                    _app.ioc(),
+                    std::move(ws_url),
+                    ws_handler(handler),
+                    _app.client_ssl_context());
+            _websocket_client_ssl->run();
+#else
+            throw std::runtime_error("OpenSSL is not activated");
+#endif
+        }
+        else {
+            _websocket_client = std::make_shared<websocket_client>(
+                    _app.ioc(),
+                    std::move(ws_url),
+                    ws_handler(handler));
+            _websocket_client->run();
+        }
     }
     catch(const boost::system::system_error& ex) {
         handler.on_error(ex.code(), ex.what());
-        _websocket_client.reset();
     }
     catch(const std::exception& ex) {
         handler.on_error(boost::system::error_code(boost::system::errc::bad_address,
                 boost::system::system_category()), ex.what());
-        _websocket_client.reset();
     }
 }
 
@@ -288,13 +313,43 @@ client::ws(const std::string& url, ws_handler&& handler)
 void
 client::ws_connect()
 {
-    _websocket_client->run();
+#if BEAUTY_ENABLE_OPENSSL
+    // A TLS session cannot be used again: replace the client. Often called from a
+    // handler or a timer, while another thread sends a message.
+    std::unique_lock lock(websocket_client_ssl_mutex);
+    if (const auto previous = _websocket_client_ssl) {
+        const auto next = std::make_shared<websocket_client_ssl>(
+                _app.ioc(),
+                beauty::url(previous->target_url()),
+                ws_handler(previous->handler()),
+                _app.client_ssl_context());
+        _websocket_client_ssl = next;
+        lock.unlock();
+
+        return next->run();
+    }
+    lock.unlock();
+#endif
+
+    if (_websocket_client) {
+        _websocket_client->run();
+    }
 }
 
 // --------------------------------------------------------------------------
 void
 client::ws_send(std::string&& data)
 {
+#if BEAUTY_ENABLE_OPENSSL
+    std::unique_lock lock(websocket_client_ssl_mutex);
+    const auto secure_client = _websocket_client_ssl;
+    lock.unlock();
+
+    if (secure_client) {
+        return secure_client->send(std::move(data));
+    }
+#endif
+
     if (_websocket_client) {
         _websocket_client->send(std::move(data));
     }
