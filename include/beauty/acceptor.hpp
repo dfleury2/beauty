@@ -33,9 +33,13 @@ public:
     void on_accept(boost::system::error_code ec);
 
 private:
+    void retry_accept();
+
+private:
     application&                _app;
     asio::ip::tcp::acceptor     _acceptor;
     asio::ip::tcp::socket       _socket;
+    asio::steady_timer          _retry_timer;
     const beauty::router&       _router;
 };
 

@@ -1,6 +1,7 @@
 add_test_executable(
     TEST_NAME server
     SOURCES
+        test_acceptor.cpp
         test_body_limit.cpp
         test_long_transaction.cpp
         test_postponed_response.cpp

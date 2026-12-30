@@ -3,7 +3,13 @@
 #include <beauty/session.hpp>
 #include <beauty/utils.hpp>
 
+#include <chrono>
+
 namespace beauty {
+namespace {
+// Leave time for connections to be closed, without looping on a persistent error
+constexpr auto accept_retry_delay = std::chrono::milliseconds(100);
+}
 
 //---------------------------------------------------------------------------
 acceptor::acceptor(
@@ -13,6 +19,7 @@ acceptor::acceptor(
             _app(app),
             _acceptor(app.ioc()),
             _socket(app.ioc()),
+            _retry_timer(app.ioc()),
             _router(router)
 {
     boost::system::error_code ec;
@@ -90,6 +97,7 @@ acceptor::stop()
     if (_acceptor.is_open()) {
         _acceptor.close();
     }
+    _retry_timer.cancel();
 }
 
 //---------------------------------------------------------------------------
@@ -116,9 +124,8 @@ acceptor::on_accept(boost::system::error_code ec)
 
     if (ec) {
         fail(ec, "accept");
-        _app.stop();
-        // Don't accept more connections if acceptor fails
-        return;
+        // Usually temporary (too many open files), it must not stop the server
+        return retry_accept();
     }
     else {
         // Create the session SLL or not and run it
@@ -133,6 +140,19 @@ acceptor::on_accept(boost::system::error_code ec)
 
     // Accept another connection
     do_accept();
+}
+
+//---------------------------------------------------------------------------
+void
+acceptor::retry_accept()
+{
+    _retry_timer.expires_after(accept_retry_delay);
+    _retry_timer.async_wait([me = shared_from_this()](auto ec) {
+        // The acceptor may have been stopped in the meantime
+        if (!ec && me->_acceptor.is_open()) {
+            me->do_accept();
+        }
+    });
 }
 
 }
