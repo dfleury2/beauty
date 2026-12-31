@@ -54,7 +54,7 @@ class BeautyConan(ConanFile):
         copy(self, "*", dst=os.path.join(self.export_sources_folder, "tests"), src=os.path.join(self.recipe_folder, "tests"))
         copy(self, "*", dst=os.path.join(self.export_sources_folder, "examples"), src=os.path.join(self.recipe_folder, "examples"))
         copy(self, "CMakeLists.txt", dst=self.export_sources_folder, src=self.recipe_folder)
-        #copy(self, "LICENSE", dst=self.export_folder, src=self.recipe_folder)
+        copy(self, "LICENSE", dst=self.export_sources_folder, src=self.recipe_folder)
 
     def layout(self):
         cmake_layout(self)
