@@ -5,7 +5,7 @@ on: [pull_request, workflow_dispatch]
 jobs:
   ci-conan-gcc-13:
     name: ci-conan-${{ matrix.conan_version }}-g++-13-static-release
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       matrix:
         conan_version: [2.33.0]
