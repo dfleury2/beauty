@@ -379,3 +379,33 @@ TEST_CASE("The worker threads are ended when the application is stopped")
     CHECK_EQ(thread_end.wait_for(std::chrono::seconds(0)), std::future_status::ready);
     thread_end.wait(); // It uses the local variables
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE("Stop waits for the handler of a thread calling run")
+{
+    constexpr auto handler_duration = std::chrono::milliseconds(200);
+
+    std::promise<void> handler_started;
+    std::atomic_bool is_handler_finished = false;
+    beauty::application app; // Destroyed first, its handlers use the objects above
+
+    SUBCASE("First run") {}
+
+    SUBCASE("Run again after an exception") {
+        app.post([] { throw std::runtime_error("From a handler"); });
+        CHECK_THROWS_AS(app.run(), std::runtime_error);
+    }
+
+    app.post([&] {
+        handler_started.set_value();
+        std::this_thread::sleep_for(handler_duration);
+        is_handler_finished = true;
+    });
+    std::thread runner([&app] { app.run(); });
+    handler_started.get_future().wait();
+
+    app.stop();
+    CHECK(is_handler_finished);
+
+    runner.join();
+}

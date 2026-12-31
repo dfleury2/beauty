@@ -51,7 +51,7 @@ public:
     // Wait for the end of the running handlers, except when called from one of them.
     void stop(bool reset = true);
 
-    // Run the event loop in the current thread, blocking
+    // Run the event loop in the current thread, blocking. An exception of a handler ends it.
     void run();
 
     // Wait for the application to be stopped, blocking
@@ -99,6 +99,7 @@ public:
 private:
     bool is_worker() const { return _work.get_executor().running_in_this_thread(); }
     void wait_workers() const;
+    void end_active_thread();
 
 private:
     asio::io_context            _ioc;
@@ -122,7 +123,7 @@ private:
     mutable std::mutex _state_mutex; // Protects the members below, _threads and the changes of state.
                                      // Never held to wait for a handler.
     mutable std::condition_variable _state_changed;
-    int                _active_threads{0}; // Workers which may still run a handler
+    int                _active_threads{0}; // Threads of start() and run() which may still run a handler
 
     std::string _thread_name_prefix = "beauty:wkr_";
 };

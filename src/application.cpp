@@ -134,9 +134,7 @@ application::start(int concurrency)
                 }
             }
 
-            const std::lock_guard worker_lock(_state_mutex);
-            --_active_threads;
-            _state_changed.notify_all();
+            end_active_thread();
         });
     }
 }
@@ -208,6 +206,16 @@ application::wait_workers() const
 
 // --------------------------------------------------------------------------
 void
+application::end_active_thread()
+{
+    // Notified with the lock: the application may be destroyed just after
+    const std::lock_guard lock(_state_mutex);
+    --_active_threads;
+    _state_changed.notify_all();
+}
+
+// --------------------------------------------------------------------------
+void
 application::run()
 {
     if (!is_ioc_owner()) return;
@@ -218,11 +226,19 @@ application::run()
             ioc().restart();
         }
         _state = State::started;
+        ++_active_threads;
         _state_changed.notify_all();
     }
 
     // Run
-    ioc().run();
+    try {
+        ioc().run();
+    }
+    catch(...) {
+        end_active_thread();
+        throw;
+    }
+    end_active_thread();
 }
 
 // --------------------------------------------------------------------------
