@@ -42,6 +42,10 @@ public:
     [[nodiscard]] std::chrono::steady_clock::duration timeout() const noexcept { return _timeout; }
     void timeout(std::chrono::steady_clock::duration duration) noexcept { _timeout = duration; }
 
+    // Maximum size of the messages waiting to be sent, see server::ws_queue_limit()
+    [[nodiscard]] std::size_t ws_queue_limit() const noexcept { return _ws_queue_limit; }
+    void ws_queue_limit(std::size_t limit) noexcept { _ws_queue_limit = limit; }
+
     // Send the message of the route exceptions, see server::expose_exceptions()
     [[nodiscard]] bool expose_exceptions() const noexcept { return _expose_exceptions; }
     void expose_exceptions(bool enabled) noexcept { _expose_exceptions = enabled; }
@@ -67,6 +71,7 @@ private:
     routes      _routes;
     std::uint64_t _body_limit{default_body_limit};
     std::chrono::steady_clock::duration _timeout{default_timeout};
+    std::size_t _ws_queue_limit{default_ws_queue_limit};
     bool        _expose_exceptions{true};
     mutable beauty::connections _connections;
 };

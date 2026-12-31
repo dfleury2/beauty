@@ -4,9 +4,13 @@
 #include <beauty/response.hpp>
 #include <beauty/websocket_context.hpp>
 
+#include <cstddef>
 #include <functional>
 
 namespace beauty {
+// See server::ws_queue_limit()
+constexpr std::size_t default_ws_queue_limit = 1024 * 1024; // 1 MiB
+
 // --------------------------------------------------------------------------
 // Websocket callbacks
 // --------------------------------------------------------------------------

@@ -50,6 +50,9 @@ public:
     void disconnect(const ws_context& ctx) const {
         _ws_handler.on_disconnect(ctx);
     }
+    void error(boost::system::error_code ec, const char* what) const {
+        _ws_handler.on_error(ec, what);
+    }
 
     [[nodiscard]] const std::string& path() const noexcept { return _path; }
     [[nodiscard]] const std::vector<std::string>& segments() const noexcept { return _segments; }

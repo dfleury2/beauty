@@ -386,10 +386,10 @@ private:
                         _socket.expires_never();
                         if constexpr(SSL) {
                             run_websocket(std::make_shared<basic_websocket_session<stream_type>>(
-                                std::move(_stream), route));
+                                std::move(_stream), route, _router.ws_queue_limit()));
                         } else {
                             run_websocket(std::make_shared<basic_websocket_session<socket_type>>(
-                                std::move(_socket), route));
+                                std::move(_socket), route, _router.ws_queue_limit()));
                         }
                         return nullptr;
                      }

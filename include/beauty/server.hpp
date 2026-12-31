@@ -119,6 +119,12 @@ public:
     server& timeout(std::chrono::steady_clock::duration duration)
     { _router.timeout(duration); return *this; }
 
+    // Maximum size in bytes of the messages waiting to be sent to a WebSocket client, 1 MiB by
+    // default. The client is too slow above it: on_error is called, then the connection is closed.
+    // The message being sent is not counted, a single message can be bigger than this limit.
+    // Must be called before listen().
+    server& ws_queue_limit(std::size_t limit) { _router.ws_queue_limit(limit); return *this; }
+
     // Send the message of the exceptions thrown by the routes to the client, enabled by default.
     // It may contain internal information (path, SQL request...): should be disabled on a public
     // server. The message of a beauty::exception is always sent.

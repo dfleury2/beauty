@@ -43,9 +43,11 @@ class basic_websocket_session :
         public std::enable_shared_from_this<basic_websocket_session<Stream>> {
 public:
     // The stream executor must be a strand: it serializes all the session operations
-    explicit basic_websocket_session(Stream&& stream, const beauty::route& route) :
+    explicit basic_websocket_session(Stream&& stream, const beauty::route& route,
+            std::size_t queue_limit = default_ws_queue_limit) :
             _websocket(std::move(stream)),
-            _route(route)
+            _route(route),
+            _queue_limit(queue_limit)
     {}
 
     ~basic_websocket_session() override
@@ -116,7 +118,10 @@ private:
         bool binary_mode{false};
     };
 
-    std::deque<message> _queue; // Only accessed from the stream strand
+    // Only accessed from the stream strand
+    std::deque<message> _queue;   // The first message is being sent, the other ones are waiting
+    std::size_t _waiting_size{0}; // In bytes, without the message being sent
+    const std::size_t _queue_limit;
 
 private:
     static asio::ip::tcp::socket& tcp_socket(asio::ip::tcp::socket& socket) { return socket; }
@@ -188,6 +193,18 @@ private:
 
     void do_write(std::string&& str, bool binary_mode)
     {
+        if (!is_open()) {
+            return;
+        }
+
+        // Wait for the end of the current message, unless the client is too slow
+        if (!_queue.empty()) {
+            _waiting_size += str.size();
+            if (_waiting_size > _queue_limit) {
+                return on_queue_overflow();
+            }
+        }
+
         message msg;
         msg.buffer = std::move(str);
         msg.binary_mode = binary_mode;
@@ -208,6 +225,16 @@ private:
                 });
     }
 
+    void on_queue_overflow()
+    {
+        const boost::system::error_code ec = asio::error::no_buffer_space;
+        constexpr auto what = "write queue";
+
+        fail(ec, what);
+        _route.error(ec, what);
+        abandon();
+    }
+
     void on_write(beast::error_code ec, std::size_t)
     {
         //std::cout << "websocket_session: " << _ws_context.uuid << " - on write" << std::endl;
@@ -218,6 +245,7 @@ private:
         _queue.pop_front();
 
         if (!_queue.empty()) {
+            _waiting_size -= _queue.front().buffer.size();
             _websocket.binary(_queue.front().binary_mode);
 
             _websocket.async_write(
