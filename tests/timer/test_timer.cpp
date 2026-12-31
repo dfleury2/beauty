@@ -366,3 +366,48 @@ TEST_CASE("A repeated timer does not survive a stop of the application during it
 
     CHECK_EQ(call_count.load(), 1);
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE("Timers of an explicit application")
+{
+    beauty::application app;
+    app.start();
+
+    // Find the thread of this application
+    std::promise<std::thread::id> worker_id;
+    asio::post(app.ioc(), [&] { worker_id.set_value(std::this_thread::get_id()); });
+    const std::thread::id expected_id = worker_id.get_future().get();
+
+    std::promise<std::thread::id> timer_id;
+    const auto on_timer = [&] { timer_id.set_value(std::this_thread::get_id()); };
+
+    SUBCASE("Using timer") { std::make_shared<beauty::timer>(app, 5ms, on_timer)->start(); }
+    SUBCASE("Using beauty::after") { beauty::after(app, 5ms, on_timer); }
+    SUBCASE("Using beauty::after in seconds") { beauty::after(app, 0.005, on_timer); }
+
+    auto fired = timer_id.get_future();
+    REQUIRE_EQ(fired.wait_for(5s), std::future_status::ready);
+    CHECK(fired.get() == expected_id);
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Repeated timers of an explicit application are stopped with it")
+{
+    beauty::application app;
+    std::atomic<int> call_count = 0;
+    const auto on_timer = [&] { ++call_count; };
+
+    // Starts the application
+    SUBCASE("Using a duration") { beauty::repeat(app, 5ms, on_timer); }
+    SUBCASE("Using seconds") { beauty::repeat(app, 0.005, on_timer); }
+
+    std::this_thread::sleep_for(100ms);
+    app.stop();
+    const int stopped_call_count = call_count;
+    CHECK_GT(stopped_call_count, 1);
+    CHECK(app.timers.empty());
+
+    app.start();
+    std::this_thread::sleep_for(50ms);
+    CHECK_EQ(call_count.load(), stopped_call_count);
+}
