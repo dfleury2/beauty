@@ -32,6 +32,8 @@ public:
     application(asio::io_context& ioc, certificates&& c);
 #endif
 
+    // Never destroy an application inside one of its handlers: its thread still uses it afterwards.
+    // The global one, see Instance(), allows a handler to call exit().
     ~application();
 
     application(const application&) = delete;

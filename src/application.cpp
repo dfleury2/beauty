@@ -11,8 +11,24 @@
 #include <memory>
 
 namespace {
+// --------------------------------------------------------------------------
+struct application_deleter
+{
+    void operator()(beauty::application* app) const
+    {
+        // The program ends with a call to exit() inside a handler: the workers, and maybe
+        // the main thread, still use the application. Its memory is released by the system.
+        if (app->ioc().get_executor().running_in_this_thread()) {
+            app->stop(false);
+            return;
+        }
+
+        delete app;
+    }
+};
+
 std::once_flag flag;
-std::unique_ptr<beauty::application> g_application;
+std::unique_ptr<beauty::application, application_deleter> g_application;
 }
 
 namespace beauty {
@@ -231,7 +247,7 @@ application&
 application::Instance()
 {
     std::call_once(flag, [] {
-        g_application = std::make_unique<application>();
+        g_application.reset(new application);
     });
     return *g_application;
 }
@@ -314,7 +330,7 @@ application&
 application::Instance(certificates&& c)
 {
     std::call_once(flag, [cert = std::move(c)]() mutable {
-        g_application = std::make_unique<application>(std::move(cert));
+        g_application.reset(new application(std::move(cert)));
     });
     return *g_application;
 }
