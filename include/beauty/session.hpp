@@ -399,11 +399,11 @@ private:
                         res->keep_alive(_request.keep_alive());
 
                         // Before the route, which may complete its response at any time
-                        res->on_done([me = this->shared_from_this(), weak_res = std::weak_ptr(res)] {
+                        res->_session_cb = [me = this->shared_from_this(), weak_res = std::weak_ptr(res)] {
                             asio::post(me->_socket.get_executor(), [me, res = weak_res.lock()] {
                                 me->on_response_done(res);
                             });
-                        });
+                        };
 
                         route.execute(_request, *res); // Call the route user handler
 

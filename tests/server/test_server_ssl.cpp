@@ -80,7 +80,7 @@ TEST_CASE("HTTPS postponed responses completed from user threads")
     beauty::server server(app);
     server.concurrency(worker_count);
 
-    // The delay lets the session register its on_done() before the completion
+    // The delay lets the route finish before the completion
     server.add_route("/postponed")
         .get([&](const beauty::request&, beauty::response& res) {
             res.postpone();

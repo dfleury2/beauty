@@ -5,6 +5,7 @@
 
 #include <boost/asio.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <stdexcept>
 #include <string>
@@ -52,7 +53,7 @@ TEST_CASE("Postponed response is written from the session strand")
     asio::write(client, asio::buffer(request));
 
     // Run the server until the route is called. run_one() returns once the whole
-    // read handler is finished, so the session has also registered its on_done()
+    // read handler is finished, so the session has also kept the response
     const auto request_deadline = clock::now() + timeout;
     while (!postponed_response && clock::now() < request_deadline) {
         server_ioc.run_one_for(poll_period);
@@ -177,4 +178,18 @@ TEST_CASE_FIXTURE(PostponedFixture, "A response is sent only once")
         CHECK_EQ(count(received, "HTTP/1.1 500"), 2);
         CHECK_EQ(count(received, "HTTP/1.1"), 2);
     }
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(PostponedFixture, "A route may use on_done() without preventing its response")
+{
+    std::atomic<int> done_count{0};
+    server.add_route("/").get([&done_count](const beauty::request&, beauty::response& response) {
+        response.postpone();
+        response.on_done([&done_count] { ++done_count; });
+        response.done();
+    });
+
+    CHECK_EQ(count(get_twice("/"), "HTTP/1.1 200"), 2);
+    CHECK_EQ(done_count.load(), 2);
 }
