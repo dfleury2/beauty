@@ -55,7 +55,7 @@ jobs:
 
   ci-linux-gcc-13-distribution-boost:
     name: ci-linux-g++-13-distribution-boost-static-release
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
