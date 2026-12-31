@@ -200,3 +200,21 @@ TEST_CASE("Url copies do not depend on the original")
     CHECK_EQ(other.path(), "/x");
     CHECK_EQ(other.query(), "?y");
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE("Url scheme is not case-sensitive")
+{
+    CHECK(beauty::url("HTTP://Host/Path").is_http());
+    CHECK(beauty::url("Https://Host/Path").is_https());
+    CHECK(beauty::url("WS://Host/Path").is_ws());
+    CHECK(beauty::url("WSS://Host/Path").is_wss());
+
+    // The other parts are not changed
+    const beauty::url url("HTTPS://Login:Password@Host:443/Path?Query");
+    CHECK_EQ(url.scheme(), "https");
+    CHECK_EQ(url.login(), "Login");
+    CHECK_EQ(url.host(), "Host");
+    CHECK_EQ(url.host_header(), "Host");
+    CHECK_EQ(url.path(), "/Path");
+    CHECK_EQ(url.query(), "?Query");
+}

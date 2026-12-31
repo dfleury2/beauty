@@ -168,6 +168,9 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
         std::shared_ptr<session_client_https> session_https;
 #endif
         auto request_url = beauty::url(url);
+        if (!request_url.is_http() && !request_url.is_https()) {
+            throw std::runtime_error("Not an HTTP URL");
+        }
 
         if (request_url.is_https()) {
 #if BEAUTY_ENABLE_OPENSSL
@@ -217,6 +220,10 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
         }
 
         _url = beauty::url(url);
+        if (!_url.is_http() && !_url.is_https()) {
+            throw std::runtime_error("Not an HTTP URL");
+        }
+
         const auto server_key = _url.host() + ":" + std::string(_url.port_view());
 
         if (_url.is_https()) {
@@ -280,6 +287,10 @@ client::ws(const std::string& url, ws_handler&& handler)
         // Each call opens a new connection. The handler is copied: it is still
         // needed below to report an error
         beauty::url ws_url(url);
+        if (!ws_url.is_ws() && !ws_url.is_wss()) {
+            throw std::runtime_error("Not a WebSocket URL");
+        }
+
         if (ws_url.is_wss()) {
 #if BEAUTY_ENABLE_OPENSSL
             _websocket_client_ssl = std::make_shared<websocket_client_ssl>(

@@ -2,6 +2,8 @@
 
 #include <beauty/utils.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <charconv>
 
@@ -46,6 +48,10 @@ url::url(std::string u) : _url(std::move(u))
     if (!_scheme.empty() && *_scheme.rbegin() == ':') {
         _scheme.remove_suffix(1);
     }
+
+    // Not case-sensitive: changed in the full url, at its start, which is viewed by the scheme
+    std::transform(_scheme.begin(), _scheme.end(), _url.begin(),
+        [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
 
     // [[login][:password]@]<host>[:port]
     auto [user_info, host] = split_pair(url_split[2], '@', false);
