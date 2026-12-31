@@ -1,0 +1,86 @@
+#include <doctest/doctest.h>
+
+#include <beauty/application.hpp>
+#include <beauty/server.hpp>
+
+#include <boost/asio.hpp>
+#include <boost/beast.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <memory>
+#include <thread>
+
+namespace asio = boost::asio;
+namespace beast = boost::beast;
+
+namespace {
+constexpr auto timeout = std::chrono::seconds(5);
+}
+
+// --------------------------------------------------------------------------
+// Server with a connected WebSocket client, counting the calls to on_error
+// --------------------------------------------------------------------------
+struct WebsocketErrorFixture
+{
+    WebsocketErrorFixture()
+    {
+        beauty::ws_handler handler;
+        handler.on_connect = [this](const beauty::ws_context&) { session_connected.set_value(); };
+        handler.on_error = [this](boost::system::error_code, const char*) { ++error_count; };
+        handler.on_disconnect = [this](const beauty::ws_context&) {
+            session_disconnected.set_value();
+        };
+        server->add_route("/ws").ws(std::move(handler));
+        server->listen(0, "127.0.0.1");
+
+        client.next_layer().connect(asio::ip::tcp::endpoint(
+            asio::ip::make_address("127.0.0.1"), server->endpoint().port()));
+        client.handshake("127.0.0.1", "/ws");
+        REQUIRE(session_connected.get_future().wait_for(timeout) == std::future_status::ready);
+    }
+
+    std::promise<void> session_connected;
+    std::promise<void> session_disconnected;
+    std::atomic<int> error_count{0};
+
+    beauty::application app;
+    std::unique_ptr<beauty::server> server = std::make_unique<beauty::server>(app);
+
+    asio::io_context client_ioc;
+    beast::websocket::stream<asio::ip::tcp::socket> client{client_ioc};
+};
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WebsocketErrorFixture, "WebSocket server handler is notified of a lost connection")
+{
+    // Without the WebSocket closing handshake
+    client.next_layer().close();
+
+    REQUIRE(session_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
+    CHECK_EQ(error_count.load(), 1);
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WebsocketErrorFixture, "WebSocket server handler is not notified of a normal close")
+{
+    client.close(beast::websocket::close_code::normal);
+
+    REQUIRE(session_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
+    CHECK_EQ(error_count.load(), 0);
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WebsocketErrorFixture, "WebSocket server handler is not used after its server")
+{
+    constexpr auto aborted_read_duration = std::chrono::milliseconds(100);
+
+    // The read of the session is aborted afterwards, once the application is started again
+    server.reset();
+    app.start();
+    std::this_thread::sleep_for(aborted_read_duration);
+
+    CHECK(session_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
+    CHECK_EQ(error_count.load(), 0);
+}

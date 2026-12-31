@@ -59,6 +59,7 @@ public:
     void abandon() override
     {
         disconnect();
+        _abandoned = true;
 
         boost::system::error_code ec;
         tcp_socket(beast::get_lowest_layer(_websocket)).close(ec);
@@ -112,6 +113,7 @@ private:
     beast::flat_buffer _buffer;
     const beauty::route& _route;
     ws_context  _ws_context;
+    bool        _abandoned{false}; // The route may be destroyed
 
     struct message {
         std::string buffer;
@@ -129,6 +131,15 @@ private:
 
     // False once abandoned, even if a handler was already waiting to be run
     [[nodiscard]] bool is_open() { return tcp_socket(beast::get_lowest_layer(_websocket)).is_open(); }
+
+    void fail(boost::system::error_code ec, const char* what)
+    {
+        beauty::fail(ec, what);
+
+        if (!_abandoned) {
+            _route.error(ec, what);
+        }
+    }
 
     // Notify the user, only once
     void disconnect()
@@ -227,11 +238,7 @@ private:
 
     void on_queue_overflow()
     {
-        const boost::system::error_code ec = asio::error::no_buffer_space;
-        constexpr auto what = "write queue";
-
-        fail(ec, what);
-        _route.error(ec, what);
+        fail(asio::error::no_buffer_space, "write queue");
         abandon();
     }
 
