@@ -71,3 +71,36 @@ jobs:
       - name: Test
         working-directory: ${{ env.BUILD_DIR }}
         run: ctest --output-on-failure
+
+  # A data race or a memory error found while running a test makes it fail
+  ci-linux-sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [thread, address]
+
+    name: ci-linux-sanitizer-${{ matrix.sanitizer }}
+    runs-on: ubuntu-26.04
+    env:
+      CXXFLAGS: -fsanitize=${{ matrix.sanitizer }} -O1
+      LDFLAGS: -fsanitize=${{ matrix.sanitizer }}
+      # The application_exit test calls exit() while its threads are still running
+      TSAN_OPTIONS: report_thread_leaks=0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Boost and doctest libraries
+        run: sudo apt-get install -y libboost-all-dev doctest-dev
+
+      - name: Build
+        run: |
+          cmake -S . -B $BUILD_DIR -DCMAKE_BUILD_TYPE=Debug -DBUILD_SHARED_LIBS:BOOL=OFF -DBEAUTY_BUILD_EXAMPLES=OFF
+          cmake --build $BUILD_DIR --parallel 4
+
+      - name: Test
+        working-directory: ${{ env.BUILD_DIR }}
+        run: |
+          # TSan does not support the default memory randomization
+          sudo sysctl vm.mmap_rnd_bits=28
+          ctest --output-on-failure --timeout 300
