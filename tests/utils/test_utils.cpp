@@ -4,6 +4,12 @@
 #include <beauty/utils.hpp>
 #include <beauty/url.hpp>
 
+#include <cstddef>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
 // --------------------------------------------------------------------------
 TEST_CASE("Escape")
 {
@@ -210,4 +216,32 @@ TEST_CASE("Escape / Unescape - round trip on every byte value")
         CAPTURE(i);
         CHECK_EQ(beauty::unescape(beauty::escape(s)), s);
     }
+}
+
+// --------------------------------------------------------------------------
+// They identify the WebSocket sessions, opened by all the threads of the server
+// --------------------------------------------------------------------------
+TEST_CASE("Uuids made by several threads are unique")
+{
+    constexpr std::size_t thread_count = 8;
+    constexpr std::size_t uuid_count = 20'000; // By thread
+
+    std::vector<std::vector<std::string>> thread_uuids(thread_count);
+    std::vector<std::thread> threads;
+    for (auto& uuids : thread_uuids) {
+        threads.emplace_back([&uuids] {
+            for (std::size_t index = 0; index < uuid_count; ++index) {
+                uuids.push_back(beauty::make_uuid());
+            }
+        });
+    }
+    for (auto& thread : threads) {
+        thread.join();
+    }
+
+    std::set<std::string> unique_uuids;
+    for (const auto& uuids : thread_uuids) {
+        unique_uuids.insert(uuids.begin(), uuids.end());
+    }
+    CHECK_EQ(unique_uuids.size(), thread_count * uuid_count);
 }

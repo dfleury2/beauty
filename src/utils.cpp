@@ -8,6 +8,7 @@
 #include <boost/beast/http.hpp>
 
 #include <iostream>
+#include <mutex>
 #include <random>
 
 namespace http = boost::beast::http;
@@ -175,6 +176,10 @@ make_uuid()
     static std::mt19937                    gen(rd());
     static std::uniform_int_distribution<> dis(0, 15);
     static const char* digit = "0123456789ABCDEF";
+
+    // One generator for all the threads: it never gives the same sequence twice
+    static std::mutex generator_mutex;
+    const std::lock_guard lock(generator_mutex);
 
     std::string uuid(32, ' ');
     for (auto& c : uuid) {
