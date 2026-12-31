@@ -176,14 +176,14 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
             session_https = std::make_shared<session_client_https>(ioc,
                     _app.client_ssl_context());
 
-            session_https->run(std::move(req), request_url, d);
+            session_https->run(std::move(req), request_url, d, _body_limit);
 #else
             throw std::runtime_error("OpenSSL is not activated");
 #endif
         }
         else {
             session_http = std::make_shared<session_client_http>(ioc);
-            session_http->run(std::move(req), request_url, d);
+            session_http->run(std::move(req), request_url, d, _body_limit);
         }
 
         ioc.restart();
@@ -234,7 +234,7 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
                         _app.ioc(), _app.client_ssl_context());
             }
 
-            session->run(std::move(req), _url, d, std::move(cb));
+            session->run(std::move(req), _url, d, _body_limit, std::move(cb));
 #else
             throw std::runtime_error("OpenSSL is not activated");
 #endif
@@ -247,7 +247,7 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
                         _app.ioc());
             }
 
-            session->run(std::move(req), _url, d, std::move(cb));
+            session->run(std::move(req), _url, d, _body_limit, std::move(cb));
         }
     }
     catch(const boost::system::system_error& ex) {

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <deque>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <optional>
 
@@ -33,10 +34,10 @@ public:
 private:
     // Store all information on a request
     struct request_context {
-        explicit request_context(const asio::any_io_executor& executor) :
+        request_context(const asio::any_io_executor& executor, std::uint64_t body_limit) :
             timer(executor)
         {
-            response.body_limit(1024 * 1024 * 1024); // 1Go
+            response.body_limit(body_limit);
         }
         asio::steady_timer      timer;
         std::atomic_bool        too_late{false}; // Request completed, by response or failure
@@ -49,10 +50,11 @@ private:
 
         static
         std::shared_ptr<request_context> Create(const asio::any_io_executor& executor, beauty::request&& req,
-                const beauty::url& url, const beauty::duration& d, std::optional<client::client_cb> cb = {}) {
+                const beauty::url& url, const beauty::duration& d, std::uint64_t body_limit,
+                std::optional<client::client_cb> cb = {}) {
 
             // Create a request context to pass on each callback
-            auto req_ctx = std::make_shared<request_context>(executor);
+            auto req_ctx = std::make_shared<request_context>(executor, body_limit);
 
             req_ctx->url = url;
 
@@ -101,20 +103,21 @@ public:
 
     ~session_client() { close_connection(); }
 
-    void run(beauty::request&& req, const beauty::url& url, const beauty::duration& d)
+    void run(beauty::request&& req, const beauty::url& url, const beauty::duration& d,
+            std::uint64_t body_limit)
     {
         // Create a request context to pass on each callback
-        auto req_ctx = request_context::Create(_strand, std::move(req), url, d);
+        auto req_ctx = request_context::Create(_strand, std::move(req), url, d, body_limit);
 
         run(req_ctx);
     }
 
     // Start the asynchronous request
     void run(beauty::request&& req, const beauty::url& url, const beauty::duration& d,
-            client::client_cb&& cb)
+            std::uint64_t body_limit, client::client_cb&& cb)
     {
         // Create a request context to pass on each callback
-        auto req_ctx = request_context::Create(_strand, std::move(req), url, d, std::move(cb));
+        auto req_ctx = request_context::Create(_strand, std::move(req), url, d, body_limit, std::move(cb));
 
         run(req_ctx);
     }

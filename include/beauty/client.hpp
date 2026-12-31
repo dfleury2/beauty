@@ -14,6 +14,7 @@
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
 
+#include <cstdint>
 #include <iostream>
 #include <functional>
 #include <map>
@@ -47,6 +48,10 @@ public:
 #if BEAUTY_ENABLE_OPENSSL
     explicit client(certificates&& c);
 #endif
+
+    // Maximum size of the response bodies in bytes, for the next requests. Above it, they end
+    // with the error beast::http::error::body_limit.
+    client& body_limit(std::uint64_t limit) { _body_limit = limit; return *this; }
 
     // ---
     // GET
@@ -235,7 +240,10 @@ public:
     void ws_send(std::string&& data);
 
 private:
+    static constexpr std::uint64_t default_body_limit = 25 * 1024 * 1024; // 25 MiB
+
     beauty::application& _app;
+    std::uint64_t   _body_limit{default_body_limit};
     url             _url;
 
     // Waiting for some improvements...no more double shared_ptr
