@@ -3,6 +3,10 @@
 #include <beauty/server.hpp>
 #include <beauty/client.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 using namespace std::chrono_literals;
 
 // --------------------------------------------------------------------------
@@ -35,7 +39,7 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous disconnected")
 
     beauty::client client;
 
-    bool called = false;
+    std::atomic<bool> called = false;
     beauty::request req;
     req.method(beast::http::verb::get);
     req.keep_alive(false); // force to close the connection
@@ -47,7 +51,7 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous disconnected")
                 called = true;
         });
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    CHECK(called);
+    CHECK(called.load());
 
     called = false;
     client.get(
@@ -59,7 +63,7 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous disconnected")
 
             });
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    CHECK(called);
+    CHECK(called.load());
 }
 
 // --------------------------------------------------------------------------
@@ -69,7 +73,7 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous rearm")
 
     beauty::client client;
 
-    bool called = false;
+    std::atomic<bool> called = false;
 
     client.get(url,
             [&called](boost::system::error_code ec, beauty::response&& response) {
@@ -79,7 +83,7 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous rearm")
             });
 
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    CHECK(called);
+    CHECK(called.load());
 
     called = false;
     client.get(url,
@@ -90,7 +94,7 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous rearm")
             });
 
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    CHECK(called);
+    CHECK(called.load());
 }
 
 // --------------------------------------------------------------------------
@@ -100,7 +104,7 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous no rearm")
 
     beauty::client client;
 
-    int called = 0;
+    std::atomic<int> called = 0;
 
     client.get(url,
                [&called](boost::system::error_code ec, beauty::response&& response) {
@@ -117,5 +121,5 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous no rearm")
                });
 
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    CHECK_EQ(called, 2);
+    CHECK_EQ(called.load(), 2);
 }

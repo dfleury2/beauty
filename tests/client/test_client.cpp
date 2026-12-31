@@ -113,7 +113,7 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Synchronous with escape/unescape")
 // --------------------------------------------------------------------------
 TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous")
 {
-    bool called = false;
+    std::atomic<bool> called = false;
 
     auto cb = [&called](boost::system::error_code ec, beauty::response&& response) {
         called = true;
@@ -125,7 +125,7 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous")
 
     std::this_thread::sleep_for(100ms);
 
-    CHECK(called);
+    CHECK(called.load());
 }
 
 // --------------------------------------------------------------------------
@@ -147,7 +147,7 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Synchronous Timeout ")
 // --------------------------------------------------------------------------
 TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous Timeout ")
 {
-    bool called = false;
+    std::atomic<bool> called = false;
 
     beauty::client client;
 
@@ -163,7 +163,7 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous Timeout ")
         client.get_before(504ms, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.252", cb);
 
         std::this_thread::sleep_for(650ms);
-        CHECK(called);
+        CHECK(called.load());
     }
 
 
@@ -179,10 +179,10 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous Timeout ")
         client.get_before(300ms, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.500", std::move(cb));
 
         std::this_thread::sleep_for(400ms);
-        CHECK(called);
+        CHECK(called.load());
 
         std::this_thread::sleep_for(200ms);
-        CHECK(called);
+        CHECK(called.load());
     }
 }
 
@@ -335,7 +335,7 @@ TEST_CASE_FIXTURE(ClientFixture, "Put synchronous Timeout ")
 // --------------------------------------------------------------------------
 TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous connection failure with tiemout")
 {
-    int number_if_calls = 0;
+    std::atomic<int> number_if_calls = 0;
 
     auto cb = [&number_if_calls](boost::system::error_code ec, beauty::response&& response) {
         ++number_if_calls;
@@ -345,7 +345,7 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous connection failure with tiemo
 
     std::this_thread::sleep_for(500ms);
 
-    CHECK_EQ(number_if_calls, 1);
+    CHECK_EQ(number_if_calls.load(), 1);
 }
 
 // --------------------------------------------------------------------------

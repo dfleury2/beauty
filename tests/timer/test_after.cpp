@@ -37,14 +37,15 @@ TEST_CASE("After duration timer")
 
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
 
+    // The callbacks are over once the application is stopped
+    beauty::stop();
+
     CHECK(has_been_called);
 
     auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
     // Should me 100ms, but allow small variation
     CHECK_GE(delay, 95);
     CHECK_LE(delay, 105);
-
-    beauty::stop();
 }
 
 // --------------------------------------------------------------------------
@@ -63,12 +64,13 @@ TEST_CASE("After seconds timer")
 
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
 
+    // The callbacks are over once the application is stopped
+    beauty::stop();
+
     CHECK(has_been_called);
 
     auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
     // Should me 1000ms, but allow small variation
     CHECK_GE(delay, 245);
     CHECK_LE(delay, 255);
-
-    beauty::stop();
 }

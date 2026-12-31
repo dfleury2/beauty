@@ -32,9 +32,10 @@ TEST_CASE("Repeat timer")
     });
     std::this_thread::sleep_for(std::chrono::milliseconds(130));
 
-    CHECK_EQ(called, 3);
-
+    // The callbacks are over once the application is stopped
     beauty::stop();
+
+    CHECK_EQ(called, 3);
 }
 
 // --------------------------------------------------------------------------
@@ -54,7 +55,8 @@ TEST_CASE("Repeat timer but stop")
     });
     std::this_thread::sleep_for(std::chrono::milliseconds(160));
 
-    CHECK_EQ(call, 2);
-
+    // The callbacks are over once the application is stopped
     beauty::stop();
+
+    CHECK_EQ(call, 2);
 }
