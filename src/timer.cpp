@@ -13,6 +13,7 @@ timer::start()
 
     const std::lock_guard lock(_mutex);
     _stopped = false;
+    _reset_count = _app.timers_reset_count;
 
     register_timer();
 
@@ -93,9 +94,17 @@ timer::rearm()
             if (me->_cb()) {
                 // Maybe stopped in the meantime, by the callback or by another thread
                 const std::lock_guard lock(me->_mutex);
-                if (!me->_stopped) {
-                    me->register_timer();
+                if (me->_stopped) {
+                    return;
+                }
+
+                // Registered first: an application stopped from now on will find this timer
+                me->register_timer();
+                if (me->_reset_count == me->_app.timers_reset_count) {
                     me->rearm();
+                } else {
+                    // Stopped during the callback
+                    me->unregister_timer();
                 }
             }
         }

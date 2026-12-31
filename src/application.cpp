@@ -162,6 +162,9 @@ application::stop(bool reset)
     _state_changed.notify_all();
 
     if (reset) {
+        // Before taking the list, see timer::rearm()
+        ++timers_reset_count;
+
         // Take the timers out of the list, the I/O threads can still register new ones
         {
             const std::lock_guard timers_lock(timers_mutex);

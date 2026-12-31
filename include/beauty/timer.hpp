@@ -45,9 +45,10 @@ private:
 
 private:
     beauty::application&    _app;
-    std::mutex              _mutex; // Protects _timer and _stopped
+    std::mutex              _mutex; // Protects _timer, _stopped and _reset_count
     asio::steady_timer      _timer;
     bool                    _stopped = false;
+    std::size_t             _reset_count = 0; // Of the application, when started
     duration                _duration;
     timer_cb                _cb;
 };

@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -336,4 +337,32 @@ TEST_CASE("Repeated timers can be stopped while other threads run them")
     CHECK_GT(stopped_call_count, 0);
     CHECK_EQ(call_count.load(), stopped_call_count);
     beauty::stop();
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("A repeated timer does not survive a stop of the application during its callback")
+{
+    beauty::start();
+
+    std::atomic<int> call_count = 0;
+    std::promise<void> first_call;
+    beauty::repeat(5ms, [&] {
+        if (++call_count == 1) {
+            first_call.set_value();
+
+            // Still running when the application is stopped
+            std::this_thread::sleep_for(50ms);
+        }
+    });
+    REQUIRE_EQ(first_call.get_future().wait_for(5s), std::future_status::ready);
+    beauty::stop();
+
+    CHECK(beauty::application::Instance().timers.empty());
+
+    // Wait for several theoretical repeats, with the application started again
+    beauty::start();
+    std::this_thread::sleep_for(100ms);
+    beauty::stop();
+
+    CHECK_EQ(call_count.load(), 1);
 }

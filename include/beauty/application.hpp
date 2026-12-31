@@ -93,6 +93,8 @@ public:
         // Need for cancellation, to be improved...
     std::mutex timers_mutex;
         // Protects timers: they can be started from any thread
+    std::atomic<std::size_t> timers_reset_count{0};
+        // Changed when stop() cancels the timers, for those running their callback
 
 private:
     bool is_worker() const { return _work.get_executor().running_in_this_thread(); }
