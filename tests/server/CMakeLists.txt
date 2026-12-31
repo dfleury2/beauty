@@ -3,6 +3,7 @@ add_test_executable(
     SOURCES
         test_acceptor.cpp
         test_body_limit.cpp
+        test_connections.cpp
         test_head.cpp
         test_long_transaction.cpp
         test_method_not_allowed.cpp

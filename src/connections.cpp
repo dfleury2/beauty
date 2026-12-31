@@ -28,29 +28,37 @@ connections::remove(connection* connection)
     const std::lock_guard lock(_mutex);
 
     _opened.erase(connection);
+    _connection_removed.notify_all(); // Locked: abandon_all() may be waiting to destroy this object
 }
 
 // --------------------------------------------------------------------------
 void
 connections::abandon_all()
 {
-    // Take the connections out of the list
+    // Take the connections out of the list, except those already being destroyed
     std::vector<std::shared_ptr<connection>> abandoned_connections;
     {
         const std::lock_guard lock(_mutex);
-        for (const auto& [address, weak_connection] : _opened) {
-            if (auto connection = weak_connection.lock()) {
+        for (auto opened = _opened.begin(); opened != _opened.end();) {
+            if (auto connection = opened->second.lock()) {
                 connection->_connections = nullptr;
                 abandoned_connections.push_back(std::move(connection));
+                opened = _opened.erase(opened);
+            }
+            else {
+                ++opened;
             }
         }
-        _opened.clear();
     }
 
     // Close them without holding the lock: the user callbacks are called
     for (const auto& connection : abandoned_connections) {
         connection->abandon();
     }
+
+    // The others are removed by their destructor
+    std::unique_lock lock(_mutex);
+    _connection_removed.wait(lock, [this] { return _opened.empty(); });
 }
 
 }
