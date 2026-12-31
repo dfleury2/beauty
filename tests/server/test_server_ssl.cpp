@@ -21,6 +21,7 @@
 #include <iterator>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -446,6 +447,18 @@ TEST_CASE("TLS connections still open when the server is destroyed")
 
     app.reset();
     CHECK_EQ(disconnect_count, 1);
+}
+
+// --------------------------------------------------------------------------
+// The global application keeps its first configuration: without certificates,
+// the server would accept unencrypted connections
+// --------------------------------------------------------------------------
+TEST_CASE("Server with certificates refuses a global application without TLS")
+{
+    // Already created, by a timer or a client for example
+    REQUIRE_FALSE(beauty::application::Instance().is_ssl_activated());
+
+    CHECK_THROWS_AS(beauty::server{make_certificates()}, std::runtime_error);
 }
 
 #endif

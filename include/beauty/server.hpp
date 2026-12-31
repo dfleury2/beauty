@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 
 namespace beauty
@@ -93,9 +94,16 @@ public:
     server();
     explicit server(beauty::application& app);
 #if BEAUTY_ENABLE_OPENSSL
+    // Uses the global application, its first user chooses its certificates. Throws
+    // std::runtime_error if it was created without: use server(application&) in this case.
     explicit server(certificates&& c) :
             _app(beauty::application::Instance(std::move(c)))
-    {}
+    {
+        // Never accept unencrypted connections instead of TLS
+        if (!_app.is_ssl_activated()) {
+            throw std::runtime_error("beauty::server: the global application was created without certificates");
+        }
+    }
 #endif
     ~server();
 
