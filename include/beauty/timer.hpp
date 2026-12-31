@@ -6,6 +6,7 @@
 #include <boost/asio.hpp>
 
 #include <memory>
+#include <mutex>
 #include <functional>
 
 namespace beauty
@@ -40,11 +41,13 @@ private:
     void check_application();
     void register_timer();
     void unregister_timer();
-    void rearm();
+    void rearm(); // With _mutex locked
 
 private:
     beauty::application&    _app;
+    std::mutex              _mutex; // Protects _timer and _stopped
     asio::steady_timer      _timer;
+    bool                    _stopped = false;
     duration                _duration;
     timer_cb                _cb;
 };

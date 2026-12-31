@@ -11,6 +11,9 @@ timer::start()
 {
     check_application();
 
+    const std::lock_guard lock(_mutex);
+    _stopped = false;
+
     register_timer();
 
     rearm();
@@ -20,7 +23,10 @@ timer::start()
 void
 timer::stop()
 {
+    std::unique_lock lock(_mutex);
+    _stopped = true;
     _timer.cancel();
+    lock.unlock();
 
     unregister_timer();
 }
@@ -85,8 +91,12 @@ timer::rearm()
             me->unregister_timer();
 
             if (me->_cb()) {
-                me->register_timer();
-                me->rearm();
+                // Maybe stopped in the meantime, by the callback or by another thread
+                const std::lock_guard lock(me->_mutex);
+                if (!me->_stopped) {
+                    me->register_timer();
+                    me->rearm();
+                }
             }
         }
     });

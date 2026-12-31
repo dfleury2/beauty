@@ -269,3 +269,53 @@ TEST_CASE("A timer can be started again by its own callback")
 
     beauty::stop();
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE("A repeated timer can be stopped by its own callback")
+{
+    beauty::start();
+
+    std::atomic<int> call_count = 0;
+    std::weak_ptr<beauty::timer> weak_timer;
+    auto timer = std::make_shared<beauty::timer>(5ms, [&] {
+        ++call_count;
+        weak_timer.lock()->stop();
+    }, true);
+    weak_timer = timer;
+    timer->start();
+
+    // Wait for several theoretical repeats
+    std::this_thread::sleep_for(100ms);
+
+    CHECK_EQ(call_count.load(), 1);
+    beauty::stop();
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Repeated timers can be stopped while other threads run them")
+{
+    constexpr int thread_count = 4;
+    constexpr std::size_t timer_count = 500;
+
+    beauty::start(thread_count);
+
+    std::atomic<std::size_t> call_count = 0;
+    std::vector<std::shared_ptr<beauty::timer>> timers;
+    for (std::size_t index = 0; index < timer_count; ++index) {
+        timers.push_back(beauty::repeat(1ms, [&call_count] { ++call_count; }));
+    }
+    std::this_thread::sleep_for(50ms);
+
+    for (const auto& timer : timers) {
+        timer->stop();
+    }
+
+    // Let the running callbacks end, no other one must follow
+    std::this_thread::sleep_for(50ms);
+    const std::size_t stopped_call_count = call_count;
+    std::this_thread::sleep_for(50ms);
+
+    CHECK_GT(stopped_call_count, 0);
+    CHECK_EQ(call_count.load(), stopped_call_count);
+    beauty::stop();
+}
