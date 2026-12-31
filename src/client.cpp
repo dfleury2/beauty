@@ -11,10 +11,9 @@
 
 namespace beauty
 {
-#if BEAUTY_ENABLE_OPENSSL
-// Not a member: a client can be copied
-static std::mutex websocket_client_ssl_mutex;
-#endif
+// Protects the websocket clients, replaced while other threads use them.
+// Not a member: a client can be copied.
+static std::mutex websocket_client_mutex;
 
 // --------------------------------------------------------------------------
 client::client() :
@@ -279,10 +278,17 @@ client::ws(const std::string& url, ws_handler&& handler)
             _app.start();
         }
 
-        _websocket_client.reset();
+        // Released after the unlock: they own the handlers of the user
+        std::shared_ptr<websocket_client> previous;
 #if BEAUTY_ENABLE_OPENSSL
-        _websocket_client_ssl.reset();
+        std::shared_ptr<websocket_client_ssl> previous_ssl;
 #endif
+        std::unique_lock lock(websocket_client_mutex);
+        previous.swap(_websocket_client);
+#if BEAUTY_ENABLE_OPENSSL
+        previous_ssl.swap(_websocket_client_ssl);
+#endif
+        lock.unlock();
 
         // Each call opens a new connection. The handler is copied: it is still
         // needed below to report an error
@@ -293,22 +299,30 @@ client::ws(const std::string& url, ws_handler&& handler)
 
         if (ws_url.is_wss()) {
 #if BEAUTY_ENABLE_OPENSSL
-            _websocket_client_ssl = std::make_shared<websocket_client_ssl>(
+            const auto next = std::make_shared<websocket_client_ssl>(
                     _app.ioc(),
                     std::move(ws_url),
                     ws_handler(handler),
                     _app.client_ssl_context());
-            _websocket_client_ssl->run();
+            lock.lock();
+            _websocket_client_ssl = next;
+            lock.unlock();
+
+            next->run();
 #else
             throw std::runtime_error("OpenSSL is not activated");
 #endif
         }
         else {
-            _websocket_client = std::make_shared<websocket_client>(
+            const auto next = std::make_shared<websocket_client>(
                     _app.ioc(),
                     std::move(ws_url),
                     ws_handler(handler));
-            _websocket_client->run();
+            lock.lock();
+            _websocket_client = next;
+            lock.unlock();
+
+            next->run();
         }
     }
     catch(const boost::system::system_error& ex) {
@@ -324,10 +338,10 @@ client::ws(const std::string& url, ws_handler&& handler)
 void
 client::ws_connect()
 {
+    // Often called from a handler or a timer, while another thread sends a message
+    std::unique_lock lock(websocket_client_mutex);
 #if BEAUTY_ENABLE_OPENSSL
-    // A TLS session cannot be used again: replace the client. Often called from a
-    // handler or a timer, while another thread sends a message.
-    std::unique_lock lock(websocket_client_ssl_mutex);
+    // A TLS session cannot be used again: replace the client
     if (const auto previous = _websocket_client_ssl) {
         const auto next = std::make_shared<websocket_client_ssl>(
                 _app.ioc(),
@@ -339,11 +353,12 @@ client::ws_connect()
 
         return next->run();
     }
-    lock.unlock();
 #endif
+    const auto current = _websocket_client;
+    lock.unlock();
 
-    if (_websocket_client) {
-        _websocket_client->run();
+    if (current) {
+        current->run();
     }
 }
 
@@ -351,18 +366,20 @@ client::ws_connect()
 void
 client::ws_send(std::string&& data)
 {
+    std::unique_lock lock(websocket_client_mutex);
+    const auto current = _websocket_client;
 #if BEAUTY_ENABLE_OPENSSL
-    std::unique_lock lock(websocket_client_ssl_mutex);
-    const auto secure_client = _websocket_client_ssl;
+    const auto current_ssl = _websocket_client_ssl;
+#endif
     lock.unlock();
 
-    if (secure_client) {
-        return secure_client->send(std::move(data));
+#if BEAUTY_ENABLE_OPENSSL
+    if (current_ssl) {
+        return current_ssl->send(std::move(data));
     }
 #endif
-
-    if (_websocket_client) {
-        _websocket_client->send(std::move(data));
+    if (current) {
+        current->send(std::move(data));
     }
 }
 

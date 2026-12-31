@@ -4,10 +4,13 @@
 #include <beauty/client.hpp>
 #include <beauty/server.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <optional>
 #include <string>
+#include <thread>
+#include <utility>
 
 // --------------------------------------------------------------------------
 // The same client can be used for HTTP requests and for WebSocket connections
@@ -199,6 +202,43 @@ TEST_CASE("Websocket client - query string received by the server")
 
     // The server session uses the routes: wait for its end before destroying the server
     CHECK(disconnected.get_future().wait_for(timeout) == std::future_status::ready);
+}
+
+// --------------------------------------------------------------------------
+// The connection used by ws_send() is replaced by ws() in another thread
+// --------------------------------------------------------------------------
+TEST_CASE("Websocket client - connections opened while another thread sends messages")
+{
+    constexpr int connection_count = 300;
+    constexpr auto timeout = std::chrono::seconds(5);
+
+    beauty::application server_app;
+    beauty::server server(server_app);
+    server.add_route("/ws").ws({});
+    server.listen(0, "127.0.0.1");
+    const auto url = "ws://127.0.0.1:" + std::to_string(server.port()) + "/ws";
+
+    std::promise<void> last_connected;
+    beauty::application client_app;
+    beauty::client client(client_app);
+
+    std::atomic_bool is_finished = false;
+    std::thread sender([&] {
+        while (!is_finished) {
+            client.ws_send("message");
+        }
+    });
+    for (int connection = 0; connection < connection_count; ++connection) {
+        client.ws(url, {});
+    }
+    is_finished = true;
+    sender.join();
+
+    // The client still works
+    beauty::ws_handler handler;
+    handler.on_connect = [&last_connected](const beauty::ws_context&) { last_connected.set_value(); };
+    client.ws(url, std::move(handler));
+    CHECK(last_connected.get_future().wait_for(timeout) == std::future_status::ready);
 }
 
 #if !BEAUTY_ENABLE_OPENSSL
