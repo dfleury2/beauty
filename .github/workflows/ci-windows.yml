@@ -50,3 +50,9 @@ jobs:
         run: |
           cmake --preset conan-default
           cmake --build --preset conan-release
+
+      - name: Test
+        run: |
+          # beauty.dll, the preset only knows the DLLs of the Conan packages
+          $env:PATH = "$PWD\build\bin\Release;$env:PATH"
+          ctest --preset conan-release --output-on-failure
