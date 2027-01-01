@@ -83,6 +83,9 @@ server::listen(int port, const std::string& address)
     _endpoints.insert(_endpoints.end(), endpoints.begin(), endpoints.end());
     _acceptors.insert(_acceptors.end(), acceptors.begin(), acceptors.end());
 
+    // The connections will use the routes from now on
+    _router.lock_routes();
+
     // Launch them once the endpoints are known: the routes may use them
     for (const auto& acceptor : acceptors) {
         acceptor->run();

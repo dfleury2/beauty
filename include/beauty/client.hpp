@@ -66,7 +66,7 @@ public:
 
     client_response get_before(double seconds, const std::string& url)
     {
-        return get_before(std::chrono::milliseconds((int)(seconds * 1000)), url);
+        return get_before(to_duration(seconds), url);
     }
 
     void get(const std::string& url, client_cb&& cb)
@@ -76,7 +76,7 @@ public:
 
     void get_before(double seconds, const std::string& url, client_cb&& cb)
     {
-        get_before(std::chrono::milliseconds((int)(seconds * 1000)), url, std::move(cb));
+        get_before(to_duration(seconds), url, std::move(cb));
     }
 
     // ------
@@ -95,7 +95,7 @@ public:
     client_response
     del_before(double seconds, const std::string& url, std::string&& body = "")
     {
-        return del_before(std::chrono::milliseconds((int)(seconds * 1000)), url, std::move(body));
+        return del_before(to_duration(seconds), url, std::move(body));
     }
 
     void del(const std::string& url, std::string&& body, client_cb&& cb)
@@ -110,12 +110,12 @@ public:
 
     void del_before(double seconds, const std::string& url, std::string&& body, client_cb&& cb)
     {
-        del_before(std::chrono::milliseconds((int)(seconds * 1000)), url, std::move(body), std::move(cb));
+        del_before(to_duration(seconds), url, std::move(body), std::move(cb));
     }
 
     void del_before(double seconds, const std::string& url, client_cb&& cb)
     {
-        del_before(std::chrono::milliseconds((int)(seconds * 1000)), url, "", std::move(cb));
+        del_before(to_duration(seconds), url, "", std::move(cb));
     }
 
     // ----
@@ -144,17 +144,17 @@ public:
     client_response
     post_before(double seconds, const std::string& url, std::string&& body = "")
     {
-        return post_before(std::chrono::milliseconds((int)(seconds * 1000)), url, std::move(body));
+        return post_before(to_duration(seconds), url, std::move(body));
     }
 
     void post_before(double seconds, const std::string& url, std::string&& body, client_cb&& cb)
     {
-        post_before(std::chrono::milliseconds((int)(seconds * 1000)), url, std::move(body), std::move(cb));
+        post_before(to_duration(seconds), url, std::move(body), std::move(cb));
     }
 
     void post_before(double seconds, const std::string& url, client_cb&& cb)
     {
-        post_before(std::chrono::milliseconds((int)(seconds * 1000)), url, "", std::move(cb));
+        post_before(to_duration(seconds), url, "", std::move(cb));
     }
 
     // -----
@@ -183,17 +183,17 @@ public:
     client_response
     patch_before(double seconds, const std::string& url, std::string&& body = "")
     {
-        return patch_before(std::chrono::milliseconds((int)(seconds * 1000)), url, std::move(body));
+        return patch_before(to_duration(seconds), url, std::move(body));
     }
 
     void patch_before(double seconds, const std::string& url, std::string&& body, client_cb&& cb)
     {
-        patch_before(std::chrono::milliseconds((int)(seconds * 1000)), url, std::move(body), std::move(cb));
+        patch_before(to_duration(seconds), url, std::move(body), std::move(cb));
     }
 
     void patch_before(double seconds, const std::string& url, client_cb&& cb)
     {
-        patch_before(std::chrono::milliseconds((int)(seconds * 1000)), url, "", std::move(cb));
+        patch_before(to_duration(seconds), url, "", std::move(cb));
     }
 
     // ---
@@ -217,12 +217,12 @@ public:
     client_response
     put_before(double seconds, const std::string& url, std::string&& body)
     {
-        return put_before(std::chrono::milliseconds((int)(seconds * 1000)), url, std::move(body));
+        return put_before(to_duration(seconds), url, std::move(body));
     }
 
     void put_before(double seconds, const std::string& url, std::string&& body, client_cb&& cb)
     {
-        put_before(std::chrono::milliseconds((int)(seconds * 1000)), url, std::move(body), std::move(cb));
+        put_before(to_duration(seconds), url, std::move(body), std::move(cb));
     }
 
     // Low level send request

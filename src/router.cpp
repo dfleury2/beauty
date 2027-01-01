@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <set>
+#include <stdexcept>
 
 namespace beauty {
 // --------------------------------------------------------------------------
@@ -14,6 +15,10 @@ router::~router()
 void
 router::add_route(beast::http::verb v, route&& r)
 {
+    if (_are_routes_locked) {
+        throw std::logic_error("The route '" + r.path() + "' must be added before listen()");
+    }
+
     _routes[v].push_back(std::move(r));
 
     std::sort(_routes[v].begin(), _routes[v].end(),

@@ -144,6 +144,8 @@ public:
     // Must be called before listen().
     server& expose_exceptions(bool enabled) { _router.expose_exceptions(enabled); return *this; }
 
+    // All the routes must be added before listen(), even if the server is stopped afterwards:
+    // std::logic_error is thrown otherwise.
     server_route add_route(const std::string& path) { return {*this, path}; }
 
     // Legacy API, should not be used anymore to avoid PATH duplication
@@ -183,6 +185,7 @@ public:
     const beauty::server_info& info() const noexcept { return _server_info; }
     void info(const beauty::server_info& info) { _server_info = info; }
 
+    // Adds a route: must be called before listen()
     void enable_swagger(const char* swagger_entrypoint = "/swagger");
 
 private:

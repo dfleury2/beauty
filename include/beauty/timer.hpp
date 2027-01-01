@@ -5,6 +5,7 @@
 
 #include <boost/asio.hpp>
 
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <functional>
@@ -13,6 +14,12 @@ namespace beauty
 {
 using duration = std::chrono::steady_clock::duration;
 using timer_cb = std::function<bool()>;
+
+// Not through an int: in milliseconds, it only holds 24 days
+inline duration to_duration(double seconds)
+{
+    return std::chrono::duration_cast<duration>(std::chrono::duration<double>(seconds));
+}
 
 // --------------------------------------------------------------------------
 class BEAUTY_EXPORT timer : public std::enable_shared_from_this<timer>
@@ -78,7 +85,7 @@ template<typename Callback>
 std::shared_ptr<beauty::timer>
 after(application& app, double seconds, Callback&& cb, bool repeat = false)
 {
-    return after(app, std::chrono::milliseconds((int)(seconds * 1000)), std::forward<Callback>(cb), repeat);
+    return after(app, to_duration(seconds), std::forward<Callback>(cb), repeat);
 }
 
 template<typename Callback>
@@ -109,7 +116,7 @@ template<typename Callback>
 std::shared_ptr<beauty::timer>
 after(double seconds, Callback&& cb, bool repeat = false)
 {
-    return after(std::chrono::milliseconds((int)(seconds * 1000)), std::forward<Callback>(cb), repeat);
+    return after(to_duration(seconds), std::forward<Callback>(cb), repeat);
 }
 
 template<typename Callback>

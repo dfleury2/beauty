@@ -447,3 +447,22 @@ TEST_CASE("Exception in the callback of a timer")
     // The callbacks are over once the application is stopped
     app.stop();
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE("A timer of several weeks, in seconds, is not called at once")
+{
+    // Volatile: the compiler may hide an overflow when it knows the value
+    const volatile double thirty_days = 30.0 * 24 * 3600;
+
+    beauty::application app;
+    std::atomic<int> call_count = 0;
+
+    SUBCASE("Using beauty::after") { beauty::after(app, thirty_days, [&] { ++call_count; }); }
+    SUBCASE("Using beauty::repeat") { beauty::repeat(app, thirty_days, [&] { ++call_count; }); }
+
+    std::this_thread::sleep_for(50ms);
+    CHECK_EQ(call_count.load(), 0);
+
+    // The callbacks are over once the application is stopped
+    app.stop();
+}

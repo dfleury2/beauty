@@ -265,6 +265,22 @@ TEST_CASE("Client requests go on after an exception in a callback")
 }
 
 // --------------------------------------------------------------------------
+TEST_CASE("Client request with a timeout of several weeks, in seconds")
+{
+    // Volatile: the compiler may hide an overflow when it knows the value
+    const volatile double thirty_days = 30.0 * 24 * 3600;
+
+    scripted_server server({reaction::answer});
+    beauty::application client_app;
+    beauty::client client(client_app);
+
+    const auto body = std::make_shared<body_promise>();
+    client.get_before(thirty_days, make_url(server.port()), set_body(body));
+
+    CHECK_EQ(wait(body), "alive");
+}
+
+// --------------------------------------------------------------------------
 TEST_CASE("Client request fails when the server always closes the connection")
 {
     scripted_server server({reaction::close});

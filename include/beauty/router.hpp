@@ -25,7 +25,11 @@ public:
     router() = default;
     ~router();
 
+    // Throws std::logic_error once the routes are locked
     void add_route(beast::http::verb v, route&& r);
+
+    // The connections keep references on the routes: they must not move anymore
+    void lock_routes() noexcept { _are_routes_locked = true; }
 
     // Connections using these routes, abandoned when the router is destroyed
     [[nodiscard]] beauty::connections& connections() const noexcept { return _connections; }
@@ -75,6 +79,7 @@ private:
     static constexpr auto default_timeout = std::chrono::seconds(60);
 
     routes      _routes;
+    bool        _are_routes_locked{false};
     std::uint64_t _body_limit{default_body_limit};
     std::chrono::steady_clock::duration _timeout{default_timeout};
     std::size_t _ws_queue_limit{default_ws_queue_limit};
