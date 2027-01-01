@@ -15,6 +15,9 @@ namespace beauty
 // Not a member: a client can be copied.
 static std::mutex websocket_client_mutex;
 
+// Protects the HTTP sessions, for the same reasons
+static std::mutex sessions_mutex;
+
 // --------------------------------------------------------------------------
 client::client() :
         _app(beauty::application::Instance())
@@ -218,14 +221,17 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
             _app.start();
         }
 
-        _url = beauty::url(url);
-        if (!_url.is_http() && !_url.is_https()) {
+        const auto request_url = beauty::url(url);
+        if (!request_url.is_http() && !request_url.is_https()) {
             throw std::runtime_error("Not an HTTP URL");
         }
 
-        const auto server_key = _url.host() + ":" + std::string(_url.port_view());
+        const auto server_key = request_url.host() + ":" + std::string(request_url.port_view());
 
-        if (_url.is_https()) {
+        // Released before the callbacks of the user: they may send another request
+        const std::lock_guard lock(sessions_mutex);
+
+        if (request_url.is_https()) {
 #if BEAUTY_ENABLE_OPENSSL
             auto& session = _sessions_https[server_key];
             if (!session) {
@@ -234,7 +240,7 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
                         _app.ioc(), _app.client_ssl_context());
             }
 
-            session->run(std::move(req), _url, d, _body_limit, std::move(cb));
+            session->run(std::move(req), request_url, d, _body_limit, std::move(cb));
 #else
             throw std::runtime_error("OpenSSL is not activated");
 #endif
@@ -247,23 +253,15 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
                         _app.ioc());
             }
 
-            session->run(std::move(req), _url, d, _body_limit, std::move(cb));
+            session->run(std::move(req), request_url, d, _body_limit, std::move(cb));
         }
     }
     catch(const boost::system::system_error& ex) {
         cb(ex.code(), {});
-#if BEAUTY_ENABLE_OPENSSL
-        _sessions_https.clear();
-#endif
-        _sessions_http.clear();
     }
     catch(const std::exception&) {
         cb(boost::system::error_code(boost::system::errc::bad_address,
                 boost::system::system_category()), {});
-#if BEAUTY_ENABLE_OPENSSL
-        _sessions_https.clear();
-#endif
-        _sessions_http.clear();
     }
 }
 

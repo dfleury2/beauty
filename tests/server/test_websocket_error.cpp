@@ -11,6 +11,7 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -37,6 +38,9 @@ struct WebsocketErrorFixture
         handler.on_error = [this](boost::system::error_code, const char*) { ++error_count; };
         handler.on_disconnect = [this](const beauty::ws_context&) {
             session_disconnected.set_value();
+            if (throws_on_disconnect) {
+                throw std::runtime_error("on_disconnect error");
+            }
         };
         server->add_route("/ws").ws(std::move(handler));
         server->listen(0, "127.0.0.1");
@@ -51,6 +55,7 @@ struct WebsocketErrorFixture
     std::promise<void> session_connected;
     std::promise<void> session_disconnected;
     std::atomic<int> error_count{0};
+    std::atomic<bool> throws_on_disconnect{false};
 
     beauty::application app;
     std::unique_ptr<beauty::server> server = std::make_unique<beauty::server>(app);
@@ -118,4 +123,26 @@ TEST_CASE_FIXTURE(WebsocketErrorFixture, "WebSocket server handler is not used a
 
     CHECK(session_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
     CHECK_EQ(error_count.load(), 0);
+}
+
+// --------------------------------------------------------------------------
+// The session calls on_disconnect from its destructor, or from the one of the server: an
+// exception leaving them stops the program
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WebsocketErrorFixture, "Exception in on_disconnect does not stop the program")
+{
+    throws_on_disconnect = true;
+
+    SUBCASE("Connection closed by the client") {
+        client.close(beast::websocket::close_code::normal);
+        CHECK(session_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
+
+        // Wait for the end of the session
+        server.reset();
+    }
+
+    SUBCASE("Connection still open when the server is destroyed") {
+        server.reset();
+        CHECK(session_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
+    }
 }

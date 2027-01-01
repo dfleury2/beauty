@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace asio = boost::asio;
@@ -325,6 +326,44 @@ TEST_CASE_FIXTURE(WsReconnectionFixture, "Websocket client connects again just a
     client.ws_send("message");
     CHECK(server.receive("message"));
     CHECK_EQ(events.error_count(), 0);
+}
+
+// --------------------------------------------------------------------------
+// Otherwise the connection seems open, but nothing is received anymore
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WsReconnectionFixture, "Websocket client is disconnected by an exception in a callback")
+{
+    auto handler = events.make_handler();
+
+    SUBCASE("on_connect") {
+        handler.on_connect = [](const beauty::ws_context&) { throw std::runtime_error("on_connect error"); };
+        client.ws(server.url(), std::move(handler));
+        server.accept();
+    }
+
+    SUBCASE("on_receive") {
+        handler.on_receive = [](const beauty::ws_context&, const char*, std::size_t, bool) {
+            throw std::runtime_error("on_receive error");
+        };
+        client.ws(server.url(), std::move(handler));
+        server.accept().write(asio::buffer(std::string("message")));
+    }
+
+    SUBCASE("on_error") {
+        handler.on_error = [](boost::system::error_code, const char*) {
+            throw std::runtime_error("on_error error");
+        };
+        client.ws(server.url(), std::move(handler));
+        server.accept();
+        REQUIRE(events.wait_connected(1));
+        server.reset_connection();
+    }
+
+    CHECK(events.wait_disconnected());
+
+    // Another connection can be opened
+    client.ws_connect();
+    server.accept();
 }
 
 // --------------------------------------------------------------------------

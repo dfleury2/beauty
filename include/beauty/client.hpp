@@ -248,7 +248,6 @@ private:
 
     beauty::application& _app;
     std::uint64_t   _body_limit{default_body_limit};
-    url             _url;
 
     // Waiting for some improvements...no more double shared_ptr
     // One connection by server, the key is "host:port"

@@ -14,6 +14,7 @@
 #include <boost/beast/websocket/ssl.hpp>
 #endif
 
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <deque>
@@ -159,7 +160,16 @@ private:
             return;
         }
 
-        _route.disconnect(_ws_context);
+        // Called by the destructors: an exception would stop the program
+        try {
+            _route.disconnect(_ws_context);
+        }
+        catch (const std::exception& ex) {
+            std::cerr << "on_disconnect " << _ws_context.route_path << ": " << ex.what() << "\n";
+        }
+        catch (...) {
+            std::cerr << "on_disconnect " << _ws_context.route_path << ": unknown exception\n";
+        }
         _ws_context.uuid.clear();
     }
 

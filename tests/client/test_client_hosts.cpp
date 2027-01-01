@@ -4,11 +4,13 @@
 #include <beauty/client.hpp>
 #include <beauty/server.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <future>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 // --------------------------------------------------------------------------
 // Two servers and only one client: a request must never be sent on the
@@ -78,6 +80,33 @@ TEST_CASE_FIXTURE(TwoServersFixture, "Asynchronous requests to several hosts")
         CHECK_EQ(wait(std::move(second_body)), "second");
         CHECK_EQ(wait(std::move(last_body)), "first");
     }
+}
+
+// --------------------------------------------------------------------------
+// As when a callback sends a request while the main thread sends another one
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(TwoServersFixture, "Asynchronous requests sent by several threads")
+{
+    constexpr int request_count = 500;
+
+    // False if a response comes from the other server, or is missing
+    const auto check_responses = [this](const beauty::server& server, const std::string& expected_body) {
+        std::vector<std::future<std::string>> bodies;
+        for (int request = 0; request < request_count; ++request) {
+            bodies.push_back(get(server));
+        }
+
+        return std::all_of(bodies.begin(), bodies.end(),
+            [&expected_body](auto& body) { return wait(std::move(body)) == expected_body; });
+    };
+
+    auto first_checked = std::async(std::launch::async,
+        [&] { return check_responses(first_server, "first"); });
+    auto second_checked = std::async(std::launch::async,
+        [&] { return check_responses(second_server, "second"); });
+
+    CHECK(first_checked.get());
+    CHECK(second_checked.get());
 }
 
 // --------------------------------------------------------------------------

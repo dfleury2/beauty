@@ -213,7 +213,7 @@ private:
         }
 
         _status = status::connected;
-        _ws_handler.on_connect(_ws_context);
+        call_user([this] { _ws_handler.on_connect(_ws_context); });
 
         // The messages sent during the connection
         if (!_queue.empty()) {
@@ -248,7 +248,9 @@ private:
             return fail(ec, "read");
         }
 
-        _ws_handler.on_receive(_ws_context, static_cast<const char*>(_buffer.cdata().data()), _buffer.size(), _websocket.got_text());
+        call_user([this] {
+            _ws_handler.on_receive(_ws_context, static_cast<const char*>(_buffer.cdata().data()), _buffer.size(), _websocket.got_text());
+        });
         _buffer.consume(_buffer.size());
 
         do_read();
@@ -340,7 +342,7 @@ private:
         close_socket();
 
         if (is_error) {
-            _ws_handler.on_error(ec, what);
+            call_user([&] { _ws_handler.on_error(ec, what); });
         }
         disconnect();
     }
@@ -349,6 +351,20 @@ private:
     {
         _status = status::closed;
         beast::get_lowest_layer(_websocket).close();
+    }
+
+    // An exception of the user ends the connection: nothing would be received anymore
+    template<class Callback>
+    void call_user(Callback&& callback)
+    {
+        try {
+            callback();
+        }
+        catch (...) {
+            close_socket();
+            disconnect();
+            throw;
+        }
     }
 
     // Notify the user, only once
