@@ -1,6 +1,10 @@
 name: ci-windows
 
-on: [pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
 
 jobs:
   ci-windows-msvc-19:

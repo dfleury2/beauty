@@ -1,6 +1,10 @@
 name: ci-linux
 
-on: [pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
 
 env:
   BUILD_DIR: ${{ github.workspace }}/build
