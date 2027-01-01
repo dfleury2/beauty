@@ -6,6 +6,7 @@ add_test_executable(
         test_connections.cpp
         test_head.cpp
         test_long_transaction.cpp
+        test_max_connections.cpp
         test_method_not_allowed.cpp
         test_postponed_response.cpp
         test_reset_client.cpp

@@ -32,6 +32,15 @@ connections::remove(connection* connection)
 }
 
 // --------------------------------------------------------------------------
+std::size_t
+connections::size() const
+{
+    const std::lock_guard lock(_mutex);
+
+    return _opened.size();
+}
+
+// --------------------------------------------------------------------------
 void
 connections::abandon_all()
 {

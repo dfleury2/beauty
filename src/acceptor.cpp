@@ -132,6 +132,12 @@ acceptor::on_accept(boost::system::error_code ec)
         // Usually temporary (too many open files), it must not stop the server
         return retry_accept();
     }
+
+    // Too many connections: accepted then closed, not to keep the client waiting
+    const auto& max_connections = _router.max_connections();
+    if (max_connections && _router.connections().size() >= *max_connections) {
+        _socket.close(ec);
+    }
     else {
         // Create the session SLL or not and run it
         if (_app.is_ssl_activated()) {

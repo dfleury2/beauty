@@ -3,6 +3,7 @@
 #include <beauty/export.hpp>
 
 #include <condition_variable>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -37,6 +38,7 @@ class BEAUTY_EXPORT connections {
 public:
     void add(const std::shared_ptr<connection>& connection);
     void remove(connection* connection);
+    [[nodiscard]] std::size_t size() const;
 
     // No handler of these connections must be running. Waits for the connections being destroyed
     // by other threads: they do not use this object afterwards.
@@ -44,7 +46,7 @@ public:
 
 private:
     std::unordered_map<connection*, std::weak_ptr<connection>> _opened;
-    std::mutex _mutex; // Protects _opened: the connections are opened and closed by any worker
+    mutable std::mutex _mutex; // Protects _opened: the connections are opened and closed by any worker
     std::condition_variable _connection_removed;
 };
 

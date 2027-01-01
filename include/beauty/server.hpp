@@ -133,6 +133,11 @@ public:
     // Must be called before listen().
     server& ws_queue_limit(std::size_t limit) { _router.ws_queue_limit(limit); return *this; }
 
+    // Maximum number of open connections, HTTP and WebSocket, without limit by default. Above it,
+    // the new connections are closed at once, without response.
+    // Must be called before listen().
+    server& max_connections(std::size_t count) { _router.max_connections(count); return *this; }
+
     // Send the message of the exceptions thrown by the routes to the client, enabled by default.
     // It may contain internal information (path, SQL request...): should be disabled on a public
     // server. The message of a beauty::exception is always sent.

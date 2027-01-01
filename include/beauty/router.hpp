@@ -7,7 +7,9 @@
 #include <boost/beast.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -46,6 +48,10 @@ public:
     [[nodiscard]] std::size_t ws_queue_limit() const noexcept { return _ws_queue_limit; }
     void ws_queue_limit(std::size_t limit) noexcept { _ws_queue_limit = limit; }
 
+    // Empty without limit, see server::max_connections()
+    [[nodiscard]] const std::optional<std::size_t>& max_connections() const noexcept { return _max_connections; }
+    void max_connections(std::size_t count) noexcept { _max_connections = count; }
+
     // Send the message of the route exceptions, see server::expose_exceptions()
     [[nodiscard]] bool expose_exceptions() const noexcept { return _expose_exceptions; }
     void expose_exceptions(bool enabled) noexcept { _expose_exceptions = enabled; }
@@ -72,6 +78,7 @@ private:
     std::uint64_t _body_limit{default_body_limit};
     std::chrono::steady_clock::duration _timeout{default_timeout};
     std::size_t _ws_queue_limit{default_ws_queue_limit};
+    std::optional<std::size_t> _max_connections;
     bool        _expose_exceptions{true};
     mutable beauty::connections _connections;
 };
