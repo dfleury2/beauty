@@ -72,3 +72,24 @@ TEST_CASE("Routes cannot be added once the server is listening")
     server.stop();
     CHECK_THROWS_AS(server.add_route("/late").get(callback), std::logic_error);
 }
+
+// --------------------------------------------------------------------------
+// On Linux, 70000 would be the port 4464
+// --------------------------------------------------------------------------
+TEST_CASE("Server does not listen on an invalid port")
+{
+    beauty::application app;
+    beauty::server server(app);
+
+    for (const int port : {-1, 65536, 70000}) {
+        INFO("Port ", port);
+        CHECK_THROWS_AS(server.listen(port, "127.0.0.1"), std::out_of_range);
+        CHECK(server.endpoints().empty());
+    }
+
+    // Nothing has been started: a valid port can still be used
+    CHECK_FALSE(app.is_started());
+    server.add_route("/").get([](const beauty::request&, beauty::response&) {});
+    server.listen(0, "127.0.0.1");
+    CHECK_EQ(get_raw_response(server.port(), "/").rfind("HTTP/1.1 200 ", 0), 0);
+}

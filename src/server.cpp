@@ -2,6 +2,9 @@
 
 #include <boost/json.hpp>
 
+#include <limits>
+#include <stdexcept>
+
 namespace beauty
 {
 // --------------------------------------------------------------------------
@@ -36,6 +39,12 @@ server::server_route::add_route(beast::http::verb verb, const server_route_info&
 void
 server::listen(int port, const std::string& address)
 {
+    // The system may only keep the lowest bits of a bigger port
+    constexpr int max_port = (std::numeric_limits<asio::ip::port_type>::max)(); // Not the Windows macro
+    if (port < 0 || port > max_port) {
+        throw std::out_of_range("Invalid port number " + std::to_string(port));
+    }
+
     if (!_app.is_started()) {
         _app.start(_concurrency);
     }
