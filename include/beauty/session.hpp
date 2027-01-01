@@ -247,13 +247,16 @@ public:
             return do_write(helper::server_error(_request, message));
         }
 
-        // These responses never have a body, Beast throws an exception otherwise
+        // These responses never have a body, nor its size. Beast throws an exception otherwise
         const auto status = response->result();
         if (status == beast::http::status::no_content || status == beast::http::status::not_modified
                 || beast::http::to_status_class(status) == beast::http::status_class::informational) {
             response->body().clear();
+            response->content_length(boost::none);
         }
-        response->prepare_payload();
+        else {
+            response->prepare_payload();
+        }
 
         // Only the header is sent for a HEAD request, with the size of the missing body
         if (_request.method() == beast::http::verb::head) {

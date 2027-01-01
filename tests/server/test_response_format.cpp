@@ -40,6 +40,11 @@ struct ResponseFormatFixture
             });
         server.add_route("/exception_without_code").get(
             [](const beauty::request&, beauty::response&) { throw beauty::exception("Failed"); });
+        server.add_route("/exception_with_unknown_code").get(
+            [](const beauty::request&, beauty::response&) {
+                constexpr unsigned unknown_code = 299;
+                throw beauty::exception(unknown_code, "Failed");
+            });
         server.add_route("/redirect").get([](const beauty::request& request, beauty::response& response) {
             response.set_header(beauty::http::field::location, request.a("to").as_string());
         });
@@ -85,14 +90,17 @@ TEST_CASE_FIXTURE(ResponseFormatFixture, "Body set on a response which cannot ha
 // --------------------------------------------------------------------------
 // See RFC 9110, 8.6
 // --------------------------------------------------------------------------
-TEST_CASE_FIXTURE(ResponseFormatFixture, "No Content-Length in a 204 response")
+TEST_CASE_FIXTURE(ResponseFormatFixture, "No Content-Length in a response without body")
 {
     listen();
 
-    const auto response = get_raw_response(server.port(), "/no_content");
+    for (const auto* path : {"/no_content", "/no_content_with_body", "/not_modified_exception"}) {
+        const auto response = get_raw_response(server.port(), path);
 
-    CHECK(starts_with(response, "HTTP/1.1 204 "));
-    CHECK_EQ(response.find("Content-Length"), std::string::npos);
+        INFO("Response: ", response);
+        CHECK(starts_with(response, "HTTP/1.1 "));
+        CHECK_EQ(response.find("Content-Length"), std::string::npos);
+    }
 }
 
 // --------------------------------------------------------------------------
@@ -100,10 +108,12 @@ TEST_CASE_FIXTURE(ResponseFormatFixture, "Exception without status code is an in
 {
     listen();
 
-    const auto response = get_raw_response(server.port(), "/exception_without_code");
+    for (const auto* path : {"/exception_without_code", "/exception_with_unknown_code"}) {
+        const auto response = get_raw_response(server.port(), path);
 
-    INFO("Response: ", response);
-    CHECK(starts_with(response, "HTTP/1.1 500 "));
+        INFO("Response: ", response);
+        CHECK(starts_with(response, "HTTP/1.1 500 "));
+    }
 }
 
 // --------------------------------------------------------------------------

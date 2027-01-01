@@ -9,7 +9,11 @@ namespace beauty {
 std::shared_ptr<response>
 exception::create_response(const request &req) const
 {
-    auto res = std::make_shared<response>(_error_code, req.version());
+    // No status code given, or not a standard one
+    const bool is_unknown = _error_code == beast::http::status::unknown;
+    const auto status = is_unknown ? beast::http::status::internal_server_error : _error_code;
+
+    auto res = std::make_shared<response>(status, req.version());
     res->set(http::field::server, BEAUTY_PROJECT_VERSION);
     res->set(content_type::text_plain);
     res->keep_alive(req.keep_alive());
