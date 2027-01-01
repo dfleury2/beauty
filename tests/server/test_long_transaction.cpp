@@ -3,64 +3,56 @@
 #include <beauty/server.hpp>
 #include <beauty/client.hpp>
 
+#include <chrono>
+#include <future>
+#include <string>
+
 // -----------------------------------------------------------------------------
 TEST_CASE("Slow and Fast queries")
 {
-    std::string url = "http://127.0.0.1:22333";
+    constexpr auto timeout = std::chrono::seconds(10);
 
-    uint16_t port = 22333;
-    std::string ip = "0.0.0.0";
+    // The slow request lasts until the end of the fast one: no duration to measure, it would
+    // depend on the load of the machine
+    std::promise<void> slow_started;
+    std::promise<void> fast_done;
+    auto slow_end = fast_done.get_future();
 
+    // Two threads: a slow request must not block the other ones
     beauty::server server;
-
-    std::atomic_bool done = false;
-
-    server.add_route("/slow-response")
-        .get([](const auto& req, auto& res) {
-        std::cout <<"Sleep for 500 ms.." << std::endl;
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    server.add_route("/slow-response").get([&](const auto&, auto&) {
+        slow_started.set_value();
+        slow_end.wait_for(timeout);
     });
-    server.add_route("/fast-response")
-        .get([](const auto& req, auto& res) {
-        std::cout <<"Sleep for 100 ms" << std::endl;
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    });
+    server.add_route("/fast-response").get([](const auto&, auto&) {});
     server.concurrency(2);
-    server.listen(port, ip);
+    server.listen(0, "127.0.0.1");
+    const auto url = "http://127.0.0.1:" + std::to_string(server.port());
 
-    std::cout << "calling slow API .. " << std::endl;
-    beauty::client client1;
-    client1.get(url + "/slow-response", [&](boost::system::error_code ec, beauty::response&& response){
-        if (ec) {
-            std::cout << "ERROR CODE = " << ec << ", " << ec.message() << std::endl;
-        } else {
-            std::cout << "DONE 1" << response.body() << std::endl;
-        }
+    // The fast request is sent while the slow one is running
+    std::promise<boost::system::error_code> slow_result;
+    auto slow_response = slow_result.get_future();
+    beauty::client slow_client;
+    slow_client.get(url + "/slow-response", [&](boost::system::error_code ec, beauty::response&&) {
+        slow_result.set_value(ec);
+    });
+    REQUIRE_EQ(slow_started.get_future().wait_for(timeout), std::future_status::ready);
+
+    std::promise<boost::system::error_code> fast_result;
+    auto fast_response = fast_result.get_future();
+    beauty::client fast_client;
+    fast_client.get(url + "/fast-response", [&](boost::system::error_code ec, beauty::response&&) {
+        fast_result.set_value(ec);
     });
 
-    std::cout << "calling fast API .. " << std::endl;
+    // Answered before the end of the slow request
+    const auto fast_status = fast_response.wait_for(timeout / 2);
+    CHECK_EQ(fast_status, std::future_status::ready);
+    CHECK_EQ(slow_response.wait_for(std::chrono::seconds(0)), std::future_status::timeout);
+    fast_done.set_value();
 
-    done = false;
-
-    auto start_at = std::chrono::steady_clock::now();
-
-    beauty::client client2;
-    client2.get(url + "/fast-response", [&](boost::system::error_code ec, beauty::response&& response){
-        done = true;
-        if (ec) {
-            std::cout << "ERROR CODE = " << ec << ", " << ec.message() << std::endl;
-        } else {
-            std::cout << "DONE 2" << response.body() << std::endl;
-        }
-    });
-
-    // wait until fast api finish
-    while (!done.load()) {std::this_thread::sleep_for(std::chrono::milliseconds(10));}
-
-    auto fast_api_response_time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_at).count();
-
-    std::cout << "fast_api_response_time = " << fast_api_response_time << std::endl;
-
-    CHECK(done);
-    CHECK_EQ(fast_api_response_time, doctest::Approx(105).epsilon(0.1)); // 10% of error
+    REQUIRE_EQ(fast_response.wait_for(timeout), std::future_status::ready);
+    CHECK_FALSE(fast_response.get());
+    REQUIRE_EQ(slow_response.wait_for(timeout), std::future_status::ready);
+    CHECK_FALSE(slow_response.get());
 }

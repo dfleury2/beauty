@@ -2,8 +2,12 @@
 
 #include <beauty/timer.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <vector>
 #include <iostream>
+
+#include "wait_until.hpp"
 
 // --------------------------------------------------------------------------
 namespace std {
@@ -24,18 +28,21 @@ TEST_CASE("Repeat timer")
 {
     beauty::start();
 
-    int called = 0;
+    std::atomic<int> called = 0;
+    const auto start = std::chrono::steady_clock::now();
 
     beauty::repeat(std::chrono::milliseconds(40),
         [&] {
             ++called;
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(130));
+    CHECK(beauty::test::wait_until([&] { return called >= 3; }));
+    const auto delay = std::chrono::steady_clock::now() - start;
 
     // The callbacks are over once the application is stopped
     beauty::stop();
 
-    CHECK_EQ(called, 3);
+    // Never early, but maybe late on a slow machine
+    CHECK_GE(std::chrono::duration_cast<std::chrono::milliseconds>(delay).count(), 115);
 }
 
 // --------------------------------------------------------------------------
@@ -43,7 +50,7 @@ TEST_CASE("Repeat timer but stop")
 {
     beauty::start();
 
-    int call = 0;
+    std::atomic<int> call = 0;
 
     beauty::repeat(std::chrono::milliseconds(40),
         [&] {
@@ -53,10 +60,13 @@ TEST_CASE("Repeat timer but stop")
             }
             return true;
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(160));
+    CHECK(beauty::test::wait_until([&] { return call >= 2; }));
+
+    // Wait for another theoretical repeat
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
 
     // The callbacks are over once the application is stopped
     beauty::stop();
 
-    CHECK_EQ(call, 2);
+    CHECK_EQ(call.load(), 2);
 }

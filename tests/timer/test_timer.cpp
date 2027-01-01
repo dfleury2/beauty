@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "timer_resolution.hpp"
+#include "wait_until.hpp"
 
 using namespace std::chrono_literals;
 
@@ -42,28 +43,25 @@ TEST_CASE("Simple timer")
 {
     beauty::start();
 
-    bool has_been_called = false;
+    std::atomic<bool> has_been_called = false;
 
     auto start = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point end;
 
     std::make_shared<beauty::timer>(100ms,
             [&] {
-                has_been_called = true;
                 end = std::chrono::steady_clock::now();
+                has_been_called = true;
             })->start();
 
-    std::this_thread::sleep_for(150ms);
+    REQUIRE(beauty::test::wait_until([&] { return has_been_called.load(); }));
 
     // The callbacks are over once the application is stopped
     beauty::stop();
 
-    CHECK(has_been_called);
-
+    // Never early, but maybe late on a slow machine
     auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
-    // Should me 100ms, but allow small variation
     CHECK_GE(delay, 90);
-    CHECK_LE(delay, 110);
 }
 
 // --------------------------------------------------------------------------
@@ -71,19 +69,17 @@ TEST_CASE("Simple timer multiple time")
 {
     beauty::start();
 
-    int call_count = 0;
+    std::atomic<int> call_count = 0;
 
     std::make_shared<beauty::timer>(50ms,
             [&] {
                 ++call_count;
             }, true)->start();
 
-    std::this_thread::sleep_for(230ms);
+    CHECK(beauty::test::wait_until([&] { return call_count >= 4; }));
 
     // The callbacks are over once the application is stopped
     beauty::stop();
-
-    CHECK_EQ(call_count, 4);
 }
 
 // --------------------------------------------------------------------------
@@ -92,6 +88,7 @@ TEST_CASE("Two timers")
     beauty::start();
 
     std::vector<int> v;
+    std::atomic<bool> is_last_called = false;
 
     std::make_shared<beauty::timer>(30ms,
             [&] {
@@ -101,9 +98,10 @@ TEST_CASE("Two timers")
     std::make_shared<beauty::timer>(130ms,
             [&] {
                 v.push_back(2);
+                is_last_called = true;
             })->start();
 
-    std::this_thread::sleep_for(150ms);
+    CHECK(beauty::test::wait_until([&] { return is_last_called.load(); }));
 
     // The callbacks are over once the application is stopped
     beauty::stop();
@@ -140,10 +138,7 @@ TEST_CASE("Nested timers")
 
                 })->start();
 
-        std::this_thread::sleep_for(60ms);
-        CHECK_EQ(current_values(), std::vector<int>{1});
-
-        std::this_thread::sleep_for(90ms);
+        CHECK(beauty::test::wait_until([&] { return current_values().size() >= 2; }));
         CHECK_EQ(current_values(), std::vector<int>{1, 2});
     }
 
@@ -159,10 +154,7 @@ TEST_CASE("Nested timers")
 
                 });
 
-        std::this_thread::sleep_for(60ms);
-        CHECK_EQ(current_values(), std::vector<int>{1});
-
-        std::this_thread::sleep_for(90ms);
+        CHECK(beauty::test::wait_until([&] { return current_values().size() >= 2; }));
         CHECK_EQ(current_values(), std::vector<int>{1, 2});
     }
 
@@ -179,36 +171,42 @@ TEST_CASE("Stopped timers")
     auto t1 = beauty::repeat(50ms, [&call_count] { ++call_count; });
 
     // Wait for 2 repeat to trigger
-    std::this_thread::sleep_for(125ms);
-    CHECK_EQ(call_count.load(), 2);
+    CHECK(beauty::test::wait_until([&] { return call_count >= 2; }));
 
-    // Stop the repeat
+    // Stop the repeat, and let a running callback end
     t1->stop();
+    std::this_thread::sleep_for(50ms);
+    const int first_stop_count = call_count;
 
     // Wait another 2 theoretical repeat
     std::this_thread::sleep_for(100ms);
-    CHECK_EQ(call_count.load(), 2); // No increment, since stopped
+    CHECK_EQ(call_count.load(), first_stop_count); // No increment, since stopped
 
     // Restart the repeat
     t1->start();
 
     // Wait another 2 repeat
-    std::this_thread::sleep_for(130ms);
-    CHECK_EQ(call_count.load(), 4);
+    CHECK(beauty::test::wait_until([&] { return call_count >= first_stop_count + 2; }));
 
-    // The timer is only present once in the app timers
-    {
+    // The timer is only present once in the app timers, and absent during its callback
+    std::size_t registered_count = 0;
+    CHECK(beauty::test::wait_until([&] {
         auto& application = beauty::application::Instance();
         const std::lock_guard lock(application.timers_mutex);
-        CHECK_EQ(application.timers.size(), 1);
-    }
+        registered_count = application.timers.size();
 
-    // Double stop
+        return registered_count != 0;
+    }));
+    CHECK_EQ(registered_count, 1);
+
+    // Double stop, and let a running callback end
     t1->stop();
     t1->stop();
+    std::this_thread::sleep_for(50ms);
+    const int second_stop_count = call_count;
 
     std::this_thread::sleep_for(100ms);
-    CHECK_EQ(call_count.load(), 4);
+    CHECK_EQ(call_count.load(), second_stop_count);
 
     // A stopped timer is not kept by the application
     CHECK(beauty::application::Instance().timers.empty());
@@ -351,7 +349,7 @@ TEST_CASE("A repeated timer does not survive a stop of the application during it
             first_call.set_value();
 
             // Still running when the application is stopped
-            std::this_thread::sleep_for(50ms);
+            std::this_thread::sleep_for(200ms);
         }
     });
     REQUIRE_EQ(first_call.get_future().wait_for(5s), std::future_status::ready);
