@@ -223,8 +223,8 @@ TEST_CASE("Escape / Unescape - round trip on every byte value")
 // --------------------------------------------------------------------------
 TEST_CASE("Uuids made by several threads are unique")
 {
-    constexpr std::size_t thread_count = 8;
-    constexpr std::size_t uuid_count = 20'000; // By thread
+    static constexpr std::size_t thread_count = 8;
+    static constexpr std::size_t uuid_count = 20'000; // By thread
 
     std::vector<std::vector<std::string>> thread_uuids(thread_count);
     std::vector<std::thread> threads;
