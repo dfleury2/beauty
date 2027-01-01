@@ -14,6 +14,7 @@ add_library(beauty
     ../include/beauty/router.hpp
     ../include/beauty/server.hpp
     ../include/beauty/session.hpp
+    ../include/beauty/sha1.hpp
     ../include/beauty/signal.hpp
     ../include/beauty/swagger.hpp
     ../include/beauty/timer.hpp
@@ -31,6 +32,7 @@ add_library(beauty
     ./router.cpp
     ./server.cpp
     ./session_client.hpp
+    ./sha1.cpp
     ./signal.cpp
     ./swagger.cpp
     ./system_authorities.cpp

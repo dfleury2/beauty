@@ -133,7 +133,7 @@ SHA1::compute_digest()
     uint64_t total_bits = (transforms_ * block_bytes + buffer_.size()) * 8;
 
     // Padding
-    buffer_ += 0x80;
+    buffer_ += '\x80';
     std::size_t orig_size = buffer_.size();
 
     while (buffer_.size() < block_bytes) {
@@ -152,7 +152,7 @@ SHA1::compute_digest()
     }
 
     // Append total_bits, split this uint64_t into two uint32_t
-    block[block_ints - 1] = total_bits;
+    block[block_ints - 1] = static_cast<uint32_t>(total_bits);
     block[block_ints - 2] = (total_bits >> 32);
 
     transform(block);
@@ -313,7 +313,7 @@ SHA1::buffer_to_block(const std::string& buffer, block_type block)
 void
 SHA1::read(std::istream& is, std::string& s, std::size_t max)
 {
-    char sbuf[max];
+    char sbuf[block_bytes]; // Never more than one block
     is.read(sbuf, max);
     s.assign(sbuf, is.gcount());
 }

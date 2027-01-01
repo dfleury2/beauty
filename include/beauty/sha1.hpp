@@ -15,12 +15,15 @@
         -- Volker Grabsch <vog@notjusthosting.com>
 */
 
+#pragma once
+
 #include <beauty/export.hpp>
 
 #include <iostream>
 #include <array>
 #include <cstdint>
 #include <sstream>
+#include <string>
 
 namespace beauty {
 
