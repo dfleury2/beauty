@@ -27,6 +27,16 @@ split_pair(const std::string_view& view, char sep, bool mandatory_left = true)
 
     return tmp;
 }
+
+// --------------------------------------------------------------------------
+// An IPv6 address is between brackets, to separate it from the port
+std::string
+add_brackets(const std::string& host)
+{
+    const bool is_ipv6 = host.find(':') != std::string::npos;
+
+    return is_ipv6 ? "[" + host + "]" : host;
+}
 }
 
 namespace beauty
@@ -73,7 +83,12 @@ url::url(std::string u) : _url(std::move(u))
     // [[login][:password]@]<host>[:port]
     auto [user_info, host] = split_pair(url_split[2], '@', false);
     if (!user_info.empty()) {
-        std::tie(_login, _password) = split_pair(user_info, ':');
+        // The password may contain other ':'
+        const auto separator = user_info.find(':');
+        _login = user_info.substr(0, separator);
+        if (separator != std::string_view::npos) {
+            _password = user_info.substr(separator + 1);
+        }
     }
     if (!host.empty()) {
         // IPv6
@@ -149,9 +164,7 @@ url::operator=(const url& other)
 std::string
 url::host_header() const
 {
-    // An IPv6 address is between brackets, to separate it from the port
-    const bool is_ipv6 = _host.find(':') != std::string_view::npos;
-    std::string header = is_ipv6 ? "[" + host() + "]" : host();
+    std::string header = add_brackets(host());
 
     // The default port of the scheme is implicit
     constexpr unsigned short http_port = 80;
@@ -179,7 +192,7 @@ url::authorization_header() const
 // --------------------------------------------------------------------------
 std::string
 url::strip_login_password() const {
-    return scheme() + "://" + host()
+    return scheme() + "://" + add_brackets(host())
            + (port() ? ":" + std::to_string(port()) : "")
            + path();
 }

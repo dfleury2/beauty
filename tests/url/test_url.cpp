@@ -293,3 +293,33 @@ TEST_CASE("Authorization header")
     // "login:p@ss+word": '+' is not a space there
     CHECK_EQ(beauty::url("http://login:p%40ss+word@localhost.com").authorization_header(), "Basic bG9naW46cEBzcyt3b3Jk");
 }
+
+// --------------------------------------------------------------------------
+// Only the first ':' is a separator, see RFC 3986, 3.2.1
+// --------------------------------------------------------------------------
+TEST_CASE("Password with colons")
+{
+    std::string login;
+    std::string password;
+    std::string host;
+    std::string authorization;
+    CHECK_NOTHROW([&] {
+        const beauty::url url("http://login:pass:word:@localhost.com:8085/path");
+        login = url.login();
+        password = url.password();
+        host = url.host_header();
+        authorization = url.authorization_header();
+    }());
+
+    CHECK_EQ(login, "login");
+    CHECK_EQ(password, "pass:word:");
+    CHECK_EQ(host, "localhost.com:8085");
+    CHECK_EQ(authorization, "Basic bG9naW46cGFzczp3b3JkOg==");
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Login and password removed from an IPv6 url")
+{
+    CHECK_EQ(beauty::url("http://login:password@[::1]:8085/path").strip_login_password(), "http://[::1]:8085/path");
+    CHECK_EQ(beauty::url("http://login@[::1]/path").strip_login_password(), "http://[::1]/path");
+}
