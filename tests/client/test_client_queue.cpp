@@ -107,7 +107,9 @@ private:
             break;
         case reaction::answer_with_early_hints:
             asio::write(client->socket,
-                asio::buffer("HTTP/1.1 103 Early Hints\r\n\r\n" + header + "alive"), ignored);
+                asio::buffer("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\n\r\n"
+                    "HTTP/1.1 199 Unknown\r\n\r\n"
+                    + header + "alive"), ignored);
             break;
         case reaction::stay_silent:
             break;

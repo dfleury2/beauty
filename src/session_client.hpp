@@ -35,16 +35,27 @@ private:
     // Store all information on a request
     struct request_context {
         request_context(const asio::any_io_executor& executor, std::uint64_t body_limit) :
-            timer(executor)
-        {
-            response.body_limit(body_limit);
+            timer(executor),
+            body_limit(body_limit)
+        {}
+
+        // A parser reads only one response
+        void reset_response() {
+            response.emplace();
+            response->body_limit(body_limit);
+
+            // The size of the body may be announced, but it is never sent
+            const bool is_head = request.method() == beast::http::verb::head;
+            response->skip(is_head);
         }
+
         asio::steady_timer      timer;
         std::atomic_bool        too_late{false}; // Request completed, by response or failure
 
         beauty::url             url;
         beauty::request         request;
-        beast::http::response_parser<beast::http::string_body> response;
+        std::uint64_t           body_limit;
+        std::optional<beast::http::response_parser<beast::http::string_body>> response;
 
         client::client_cb       cb;
 
@@ -73,9 +84,7 @@ private:
 
             req_ctx->request.prepare_payload();
 
-            // The size of the body may be announced, but it is never sent
-            const bool is_head = req_ctx->request.method() == beast::http::verb::head;
-            req_ctx->response.skip(is_head);
+            req_ctx->reset_response();
 
             if (cb) {
                 req_ctx->cb = std::move(*cb);
@@ -348,9 +357,15 @@ public:
             return on_error(ec, "write");
         }
 
+        do_read();
+    }
+
+    void
+    do_read()
+    {
         // Receive the HTTP response
         if constexpr(SSL) {
-            beast::http::async_read(*_stream, _buffer, (*_requests.begin())->response,
+            beast::http::async_read(*_stream, _buffer, *(*_requests.begin())->response,
                     asio::bind_executor(_strand,
                         [me = this->shared_from_this()](boost::system::error_code ec,
                                 std::size_t bytes_transferred) {
@@ -359,7 +374,7 @@ public:
             );
         }
         else {
-            beast::http::async_read(_socket, _buffer, (*_requests.begin())->response,
+            beast::http::async_read(_socket, _buffer, *(*_requests.begin())->response,
                     asio::bind_executor(_strand,
                         [me = this->shared_from_this()](boost::system::error_code ec,
                                 std::size_t bytes_transferred) {
@@ -391,6 +406,16 @@ public:
             }
         }
 
+        // The final response comes after the interim ones (1xx), except when switching protocols.
+        // The numeric status also covers the codes unknown to Beast.
+        const auto& response = req_ctx->response->get();
+        const bool is_informational =
+                beast::http::to_status_class(response.result_int()) == beast::http::status_class::informational;
+        if (is_informational && response.result() != beast::http::status::switching_protocols) {
+            req_ctx->reset_response();
+            return do_read();
+        }
+
         _requests.pop_front();
         _pending_request = false;
         _is_connection_reused = true;
@@ -398,17 +423,17 @@ public:
         req_ctx->timer.cancel(); // will call on_timer with operator_cancelled
 
         // The server closes the connection after this response (Connection: close)
-        const bool connection_closed = !req_ctx->response.keep_alive();
+        const bool connection_closed = !req_ctx->response->keep_alive();
 
         // Complete the request only once
         if (!req_ctx->too_late.exchange(true)) {
             if (req_ctx->cb) {
-                _response = req_ctx->response.release();
+                _response = req_ctx->response->release();
                 req_ctx->cb(ec, std::move(_response));
                 req_ctx->cb = nullptr;
             }
             else {
-                _response = req_ctx->response.release();
+                _response = req_ctx->response->release();
             }
         }
 
@@ -492,7 +517,7 @@ private:
     // response: a server closing a new one would be retried forever.
     bool can_send_again() const {
         const auto& req_ctx = *_requests.front();
-        if (!_is_connection_reused || req_ctx.too_late || req_ctx.response.got_some()) {
+        if (!_is_connection_reused || req_ctx.too_late || req_ctx.response->got_some()) {
             return false;
         }
 
