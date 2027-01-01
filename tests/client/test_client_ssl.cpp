@@ -351,6 +351,44 @@ TEST_CASE_FIXTURE(WebsocketSslFixture, "Secure websocket client can connect agai
 }
 
 // --------------------------------------------------------------------------
+// The server name (SNI) is never an IP address, see RFC 6066, 3
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WebsocketSslFixture, "Server name sent by the clients")
+{
+    // Called by the server for each connection, before the end of the handshake
+    int (*add_server_name)(SSL*, int*, void*) = [](SSL* ssl, int*, void* fixture) {
+        const char* name = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
+        static_cast<WebsocketSslFixture*>(fixture)->add_event(name ? name : "no server name");
+
+        return SSL_TLSEXT_ERR_OK;
+    };
+    auto* server_context = server_app.ssl_context().native_handle();
+    SSL_CTX_set_tlsext_servername_callback(server_context, add_server_name);
+    SSL_CTX_set_tlsext_servername_arg(server_context, this);
+    client_app.client_ssl_context().set_verify_mode(asio::ssl::verify_none);
+
+    std::string host;
+    std::string expected_name;
+
+    SUBCASE("Host name") {
+        host = "localhost";
+        expected_name = "localhost";
+    }
+
+    SUBCASE("IP address") {
+        host = "127.0.0.1";
+        expected_name = "no server name";
+    }
+
+    CHECK_FALSE(client.get("https://" + host + ":" + std::to_string(server.port()) + "/").first);
+    CHECK_EQ(next_event(), expected_name);
+
+    connect(host);
+    CHECK_EQ(next_event(), expected_name);
+    CHECK_EQ(next_event(), "connected");
+}
+
+// --------------------------------------------------------------------------
 // The server sends its response, but never answers to the end of the TLS session
 // --------------------------------------------------------------------------
 TEST_CASE("HTTPS client does not wait for the server to end the TLS session")

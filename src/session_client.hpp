@@ -193,8 +193,9 @@ public:
             std::string host{(*_requests.begin())->url.host()};
             _stream->set_verify_callback(asio::ssl::host_name_verification(host));
 
-            // Set SNI Hostname (many hosts need this to handshake successfully)
-            if (!SSL_set_tlsext_host_name(_stream->native_handle(), host.c_str()))
+            // Set SNI Hostname (many hosts need this to handshake successfully), never an IP address
+            if (!(*_requests.begin())->url.is_ip_address() &&
+                !SSL_set_tlsext_host_name(_stream->native_handle(), host.c_str()))
             {
                 boost::system::error_code ec{static_cast<int>(::ERR_get_error()),
                                              boost::asio::error::get_ssl_category()};

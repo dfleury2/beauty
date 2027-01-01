@@ -3,6 +3,8 @@
 #include <beauty/base64.hpp>
 #include <beauty/utils.hpp>
 
+#include <boost/asio/ip/address.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <iostream>
@@ -158,6 +160,16 @@ url::operator=(const url& other)
     _query = own_view(other._query);
 
     return *this;
+}
+
+// --------------------------------------------------------------------------
+bool
+url::is_ip_address() const
+{
+    boost::system::error_code ec;
+    boost::asio::ip::make_address(host(), ec);
+
+    return !ec;
 }
 
 // --------------------------------------------------------------------------

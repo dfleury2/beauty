@@ -142,8 +142,8 @@ private:
         const auto host = _url.host();
         stream.set_verify_callback(asio::ssl::host_name_verification(host));
 
-        // Set SNI Hostname (many hosts need this to handshake successfully)
-        if (!SSL_set_tlsext_host_name(stream.native_handle(), host.c_str())) {
+        // Set SNI Hostname (many hosts need this to handshake successfully), never an IP address
+        if (!_url.is_ip_address() && !SSL_set_tlsext_host_name(stream.native_handle(), host.c_str())) {
             const beast::error_code ec{static_cast<int>(::ERR_get_error()), asio::error::get_ssl_category()};
             return fail(ec, "set_tlsext_hostname");
         }

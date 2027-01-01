@@ -43,6 +43,8 @@ public:
 
     std::string_view host_view() const { return _host; }
     std::string host() const { return std::string(_host); }
+    // The host is an IPv4 or IPv6 address, not a name
+    bool is_ip_address() const;
     std::string_view port_view() const { return _port_view; }
     unsigned short   port() const { return _port; }
     // Value of the Host header of an HTTP request: <host>[:port]

@@ -323,3 +323,14 @@ TEST_CASE("Login and password removed from an IPv6 url")
     CHECK_EQ(beauty::url("http://login:password@[::1]:8085/path").strip_login_password(), "http://[::1]:8085/path");
     CHECK_EQ(beauty::url("http://login@[::1]/path").strip_login_password(), "http://[::1]/path");
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE("Host which is an IP address")
+{
+    CHECK(beauty::url("https://127.0.0.1:8085/path").is_ip_address());
+    CHECK(beauty::url("https://[::1]:8085/path").is_ip_address());
+
+    CHECK_FALSE(beauty::url("https://localhost.com").is_ip_address());
+    CHECK_FALSE(beauty::url("https://127.0.0.1.localhost.com").is_ip_address());
+    CHECK_FALSE(beauty::url().is_ip_address());
+}
