@@ -7,6 +7,7 @@
 #include <future>
 #include <memory>
 #include <thread>
+#include <vector>
 
 // --------------------------------------------------------------------------
 // Connection with a long destruction, it is still registered in the meantime
@@ -54,4 +55,50 @@ TEST_CASE("Connections wait for the one being destroyed by another thread")
     CHECK(destruction_ended);
 
     user_thread.join();
+}
+
+// --------------------------------------------------------------------------
+struct SimpleConnection : beauty::connection
+{
+    void abandon() override {}
+};
+
+// --------------------------------------------------------------------------
+TEST_CASE("Connections added at the same time do not exceed the limit")
+{
+    constexpr int round_count = 200;
+    constexpr int thread_count = 4;
+    constexpr std::size_t max_count = 2;
+
+    for (int round = 0; round < round_count; ++round) {
+        beauty::connections connections;
+        std::atomic<int> ready_count{0};
+        std::atomic<std::size_t> added_count{0};
+
+        // Each thread adds its connection as soon as all the threads are ready
+        std::vector<std::shared_ptr<SimpleConnection>> opened_connections;
+        std::vector<std::thread> threads;
+        for (int thread_index = 0; thread_index < thread_count; ++thread_index) {
+            const auto connection = opened_connections.emplace_back(std::make_shared<SimpleConnection>());
+            threads.emplace_back([&, connection] {
+                ++ready_count;
+                while (ready_count < thread_count) {
+                }
+
+                if (connections.add(connection, max_count)) {
+                    ++added_count;
+                }
+            });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+
+        REQUIRE_EQ(added_count, max_count);
+        REQUIRE_EQ(connections.size(), max_count);
+
+        // The place of a closed connection is available again
+        opened_connections.clear();
+        REQUIRE_EQ(connections.size(), 0);
+    }
 }

@@ -63,7 +63,10 @@ public:
     // Start the asynchronous operation
     void run()
     {
-        _router.connections().add(this->shared_from_this());
+        // Too many connections: accepted then closed, not to keep the client waiting
+        if (!_router.connections().add(this->shared_from_this(), _router.max_connections())) {
+            return abandon();
+        }
 
         if constexpr(SSL) {
 #if BEAUTY_ENABLE_OPENSSL
@@ -482,6 +485,7 @@ private:
     template<class WebsocketSession>
     void run_websocket(const std::shared_ptr<WebsocketSession>& websocket_session)
     {
+        // Without limit: it replaces this HTTP connection, already accepted
         _router.connections().add(websocket_session);
         websocket_session->run(_request);
     }

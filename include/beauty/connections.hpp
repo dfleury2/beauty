@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 
 namespace beauty {
@@ -36,7 +37,8 @@ private:
 // --------------------------------------------------------------------------
 class BEAUTY_EXPORT connections {
 public:
-    void add(const std::shared_ptr<connection>& connection);
+    // False if there are already max_count connections, or more: this one is not added
+    bool add(const std::shared_ptr<connection>& connection, std::optional<std::size_t> max_count = {});
     void remove(connection* connection);
     [[nodiscard]] std::size_t size() const;
 

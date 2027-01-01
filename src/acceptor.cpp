@@ -145,20 +145,13 @@ acceptor::on_accept(boost::system::error_code ec)
         return retry_accept();
     }
 
-    // Too many connections: accepted then closed, not to keep the client waiting
-    const auto& max_connections = _router.max_connections();
-    if (max_connections && _router.connections().size() >= *max_connections) {
-        _socket.close(ec);
-    }
-    else {
-        // Create the session SLL or not and run it
-        if (_app.is_ssl_activated()) {
+    // Create the session SLL or not and run it
+    if (_app.is_ssl_activated()) {
 #if BEAUTY_ENABLE_OPENSSL
-            std::make_shared<session_https>(std::move(_socket), _router, _app.ssl_context())->run();
+        std::make_shared<session_https>(std::move(_socket), _router, _app.ssl_context())->run();
 #endif
-        } else {
-            std::make_shared<session_http>(std::move(_socket), _router)->run();
-        }
+    } else {
+        std::make_shared<session_http>(std::move(_socket), _router)->run();
     }
 
     // Accept another connection

@@ -12,13 +12,19 @@ connection::~connection()
 }
 
 // --------------------------------------------------------------------------
-void
-connections::add(const std::shared_ptr<connection>& connection)
+bool
+connections::add(const std::shared_ptr<connection>& connection, std::optional<std::size_t> max_count)
 {
     const std::lock_guard lock(_mutex);
 
+    if (max_count && _opened.size() >= *max_count) {
+        return false;
+    }
+
     connection->_connections = this;
     _opened.emplace(connection.get(), connection);
+
+    return true;
 }
 
 // --------------------------------------------------------------------------
