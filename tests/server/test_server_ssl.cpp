@@ -346,6 +346,35 @@ TEST_CASE("TLS connections closed by the client")
 }
 
 // --------------------------------------------------------------------------
+// The server sends an interim response, then the final one
+// --------------------------------------------------------------------------
+TEST_CASE("HTTPS request with Expect: 100-continue")
+{
+    constexpr auto timeout = std::chrono::seconds(5);
+
+    beauty::application server_app(make_certificates());
+    beauty::server server(server_app);
+    server.add_route("/echo").post([](const beauty::request& request, beauty::response& response) {
+        response.body() = request.body();
+    });
+    server.listen(0, "127.0.0.1");
+
+    beauty::application client_app;
+    client_app.client_ssl_context().set_verify_mode(asio::ssl::verify_none); // Self-signed certificate
+    beauty::client client(client_app);
+
+    beauty::request request;
+    request.method(beast::http::verb::post);
+    request.set(beast::http::field::expect, "100-continue");
+    request.body() = "hello";
+    const auto [ec, response] = client.send_request(std::move(request), timeout,
+        "https://127.0.0.1:" + std::to_string(server.port()) + "/echo");
+
+    CHECK_FALSE(ec);
+    CHECK_EQ(response.body(), "hello");
+}
+
+// --------------------------------------------------------------------------
 // A new connection needs a new TLS session, whatever the reason why the
 // previous one has been closed
 // --------------------------------------------------------------------------

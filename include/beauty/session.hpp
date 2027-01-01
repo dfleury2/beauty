@@ -166,6 +166,46 @@ public:
             if (announced_size && *announced_size > body_limit) {
                 return fail(beast::http::error::body_limit, "read");
             }
+
+            // The client waits for this answer before sending its body, unknown before HTTP/1.1
+            constexpr unsigned http_1_1 = 11;
+            if (header.version() >= http_1_1
+                    && beast::iequals(header[beast::http::field::expect], "100-continue")) {
+                return do_write_continue();
+            }
+        }
+
+        do_read_body();
+    }
+
+    void do_write_continue()
+    {
+        static constexpr std::string_view interim_response = "HTTP/1.1 100 Continue\r\n\r\n";
+
+        _socket.expires_after(_body_timeout);
+
+        // Send the interim response (only if on _stream/_socket)
+        if constexpr(SSL) {
+            asio::async_write(_stream, asio::buffer(interim_response),
+                [me = this->shared_from_this()](auto ec, auto /* bytes_transferred */) {
+                    me->on_write_continue(ec);
+                });
+        } else {
+            asio::async_write(_socket, asio::buffer(interim_response),
+                [me = this->shared_from_this()](auto ec, auto /* bytes_transferred */) {
+                    me->on_write_continue(ec);
+                });
+        }
+    }
+
+    void on_write_continue(boost::system::error_code ec)
+    {
+        if (ec) {
+            return fail(ec, "write continue");
+        }
+
+        if (!is_open()) {
+            return;
         }
 
         do_read_body();

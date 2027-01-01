@@ -5,6 +5,7 @@
 #include <beauty/server.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <future>
 #include <string>
 #include <thread>
@@ -136,12 +137,31 @@ TEST_CASE_FIXTURE(ResponseFormatFixture, "A header value cannot add another head
 TEST_CASE_FIXTURE(ResponseFormatFixture, "Expect: 100-continue")
 {
     constexpr auto timeout = std::chrono::milliseconds(500);
-    listen();
+    const std::string header = " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+        "Expect: 100-continue\r\nContent-Length: 5\r\n\r\n";
 
-    const auto response = send_raw_request(server.port(),
-        "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n",
-        timeout);
+    SUBCASE("The client waits before sending its body") {
+        listen();
+        const auto response = send_raw_request(server.port(), "POST /echo" + header, timeout);
 
-    INFO("Response: ", response);
-    CHECK(starts_with(response, "HTTP/1.1 100 "));
+        CHECK_EQ(response, "HTTP/1.1 100 Continue\r\n\r\n");
+    }
+
+    SUBCASE("The client sends its body without waiting") {
+        listen();
+        const auto response = send_raw_request(server.port(), "POST /echo" + header + "hello");
+
+        INFO("Response: ", response);
+        CHECK(starts_with(response, "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 "));
+        CHECK_NE(response.find("\r\n\r\nhello"), std::string::npos);
+    }
+
+    SUBCASE("The body is refused") {
+        constexpr std::uint64_t body_limit = 4;
+        server.body_limit(body_limit);
+        listen();
+        const auto response = send_raw_request(server.port(), "POST /echo" + header);
+
+        CHECK_EQ(response.find("100 Continue"), std::string::npos);
+    }
 }
