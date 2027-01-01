@@ -236,7 +236,7 @@ public:
     // WebSocket client management
     // --------------------------------------------------------------------------
     void ws(const std::string& url, ws_handler&& handler);
-    void ws_connect();
+    void ws_connect(); // Connect again, nothing to do when the connection is still open
     void ws_send(std::string&& data);
 
 private:

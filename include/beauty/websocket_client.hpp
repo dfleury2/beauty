@@ -13,6 +13,7 @@
 #include <boost/beast/websocket/ssl.hpp>
 #endif
 
+#include <atomic>
 #include <chrono>
 #include <iostream>
 #include <memory>
@@ -26,7 +27,8 @@ namespace beast = boost::beast;
 namespace beauty {
 
 // --------------------------------------------------------------------------
-// Handles a WebSocket client connection, over a TCP or a TLS stream
+// Handles a WebSocket client connection, over a TCP or a TLS stream.
+// Used for one connection only: another one needs a new client
 // --------------------------------------------------------------------------
 template<class Stream>
 class basic_websocket_client : public std::enable_shared_from_this<basic_websocket_client<Stream>> {
@@ -34,8 +36,8 @@ public:
     // A TLS stream also needs its asio::ssl::context
     template<class... StreamArgs>
     basic_websocket_client(asio::io_context& ioc, url&& url, ws_handler&& handler, StreamArgs&&... stream_args) :
-            _resolver(asio::make_strand(ioc)),
             _websocket(asio::make_strand(ioc), std::forward<StreamArgs>(stream_args)...),
+            _resolver(_websocket.get_executor()),
             _url(std::move(url)),
             _ws_handler(std::move(handler))
     {}
@@ -43,7 +45,9 @@ public:
     ~basic_websocket_client()
     {
         if (_websocket.is_open()) {
+            // Tell the server, but never wait for its answer: it may not come
             boost::system::error_code ec;
+            beast::get_lowest_layer(_websocket).socket().non_blocking(true, ec);
             _websocket.close(beast::websocket::close_code::normal, ec);
         }
     }
@@ -74,8 +78,11 @@ public:
 
     [[nodiscard]] const beauty::url& target_url() const { return _url; }
     [[nodiscard]] const ws_handler& handler() const { return _ws_handler; }
+    [[nodiscard]] bool is_closed() const { return _status == status::closed; }
 
 private:
+    enum class status { connecting, connected, closed };
+
     static constexpr bool is_ssl = !std::is_same_v<Stream, beast::tcp_stream>;
 
     void on_resolve(beast::error_code ec, asio::ip::tcp::resolver::results_type results) {
@@ -187,7 +194,13 @@ private:
             return fail(ec, "handshake");
         }
 
+        _status = status::connected;
         _ws_handler.on_connect(_ws_context);
+
+        // The messages sent during the connection
+        if (!_queue.empty()) {
+            write_next();
+        }
 
         do_read();
     }
@@ -206,7 +219,8 @@ private:
     {
         //std::cout << "websocket_client: " << _ws_context.uuid << " - on read" << std::endl;
         if (ec == beast::websocket::error::closed) {
-            return;
+            close();
+            return disconnect();
         }
 
         if (ec) {
@@ -221,17 +235,26 @@ private:
 
     void do_write(std::string&& str, bool binary_mode)
     {
+        // The message is lost
+        if (is_closed()) {
+            return _ws_handler.on_error(asio::error::not_connected, "write");
+        }
+
         message msg;
         msg.buffer = std::move(str);
         msg.binary_mode = binary_mode;
         _queue.push_back(std::move(msg));
 
-        // Are we already writing?
-        if(_queue.size() > 1) {
+        // Wait for the connection, or for the end of the current message
+        if (_status == status::connecting || _queue.size() > 1) {
             return;
         }
 
-        // We are not currently writing, so send this immediately
+        write_next();
+    }
+
+    void write_next()
+    {
         _websocket.binary(_queue.front().binary_mode);
 
         _websocket.async_write(
@@ -251,34 +274,45 @@ private:
         _queue.pop_front();
 
         if (!_queue.empty()) {
-            _websocket.binary(_queue.front().binary_mode);
-
-            _websocket.async_write(
-                    beast::net::buffer(_queue.front().buffer),
-                    [me = this->shared_from_this()](auto ec, std::size_t size) {
-                        me->on_write(ec, size);
-                    });
+            write_next();
         }
     }
 
     void
     fail(boost::system::error_code ec, const char* what)
     {
-        _ws_handler.on_error(ec, what);
+        // The first error ends the other operations: they fail too
+        if (is_closed()) {
+            return;
+        }
 
+        // Before the callbacks: they may connect again
+        close();
+
+        _ws_handler.on_error(ec, what);
+        disconnect();
+    }
+
+    void close()
+    {
+        _status = status::closed;
+        beast::get_lowest_layer(_websocket).close();
+    }
+
+    // Notify the user, only once
+    void disconnect()
+    {
         if (!_ws_context.uuid.empty()) {
             _ws_handler.on_disconnect(_ws_context);
         }
 
         _ws_context.uuid.clear();
-        if (_websocket.is_open()) {
-            _websocket.close(beast::websocket::close_code::normal, ec);
-        }
     }
 
 private:
-    asio::ip::tcp::tcp::resolver _resolver;
     beast::websocket::stream<Stream> _websocket;
+    asio::ip::tcp::tcp::resolver _resolver; // On the strand of the websocket
+    std::atomic<status> _status{status::connecting};
     beast::flat_buffer _buffer;
     url _url;
     ws_handler _ws_handler;

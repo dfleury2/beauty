@@ -178,7 +178,8 @@ struct WsReconnectionFixture
 }
 
 // --------------------------------------------------------------------------
-// The first message may be lost, or sent later, but it must not block the next ones
+// A message sent before the connection waits for it. It is lost while disconnected, but it must
+// not block the next ones
 // --------------------------------------------------------------------------
 TEST_CASE_FIXTURE(WsReconnectionFixture, "Websocket client sends again after a failed message")
 {
@@ -190,6 +191,7 @@ TEST_CASE_FIXTURE(WsReconnectionFixture, "Websocket client sends again after a f
 
         server.accept();
         REQUIRE(events.wait_connected(1));
+        CHECK(server.receive("first"));
     }
 
     SUBCASE("Sent while disconnected") {
@@ -237,6 +239,19 @@ TEST_CASE_FIXTURE(WsReconnectionFixture, "Websocket client is notified when the 
     connection.close(beast::websocket::close_code::normal, ec);
 
     CHECK(events.wait_disconnected());
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WsReconnectionFixture, "Websocket client keeps its connection when it is still open")
+{
+    client.ws(server.url(), events.make_handler());
+    server.accept();
+    REQUIRE(events.wait_connected(1));
+
+    client.ws_connect();
+
+    client.ws_send("message");
+    CHECK(server.receive("message"));
 }
 
 // --------------------------------------------------------------------------

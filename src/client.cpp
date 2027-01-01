@@ -340,9 +340,14 @@ client::ws_connect()
 {
     // Often called from a handler or a timer, while another thread sends a message
     std::unique_lock lock(websocket_client_mutex);
+
+    // A closed connection cannot be used again: replace the client
 #if BEAUTY_ENABLE_OPENSSL
-    // A TLS session cannot be used again: replace the client
     if (const auto previous = _websocket_client_ssl) {
+        if (!previous->is_closed()) {
+            return;
+        }
+
         const auto next = std::make_shared<websocket_client_ssl>(
                 _app.ioc(),
                 beauty::url(previous->target_url()),
@@ -354,11 +359,19 @@ client::ws_connect()
         return next->run();
     }
 #endif
-    const auto current = _websocket_client;
-    lock.unlock();
+    if (const auto previous = _websocket_client) {
+        if (!previous->is_closed()) {
+            return;
+        }
 
-    if (current) {
-        current->run();
+        const auto next = std::make_shared<websocket_client>(
+                _app.ioc(),
+                beauty::url(previous->target_url()),
+                ws_handler(previous->handler()));
+        _websocket_client = next;
+        lock.unlock();
+
+        next->run();
     }
 }
 
