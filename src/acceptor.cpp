@@ -84,6 +84,7 @@ acceptor::~acceptor()
 void
 acceptor::run()
 {
+    const std::lock_guard lock(_mutex);
     if (!_acceptor.is_open()) {
         return;
     }
@@ -94,6 +95,7 @@ acceptor::run()
 void
 acceptor::stop()
 {
+    const std::lock_guard lock(_mutex);
     if (_acceptor.is_open()) {
         _acceptor.close();
     }
@@ -121,6 +123,8 @@ acceptor::on_accept(boost::system::error_code ec)
     if (ec == boost::system::errc::operation_canceled) {
         return; // Nothing to do anymore
     }
+
+    const std::lock_guard lock(_mutex);
 
     // Accepted just before stop(), the router may be destroyed
     if (!_acceptor.is_open()) {
@@ -159,6 +163,8 @@ acceptor::retry_accept()
 {
     _retry_timer.expires_after(accept_retry_delay);
     _retry_timer.async_wait([me = shared_from_this()](auto ec) {
+        const std::lock_guard lock(me->_mutex);
+
         // The acceptor may have been stopped in the meantime
         if (!ec && me->_acceptor.is_open()) {
             me->do_accept();
