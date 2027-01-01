@@ -14,6 +14,7 @@
 #include <boost/asio/ssl/stream.hpp>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <string>
@@ -239,6 +240,13 @@ public:
     void do_write(const std::shared_ptr<response>& response)
     {
         //std::cout << "session: do write" << std::endl;
+        // A value coming from the client could add other headers
+        if (has_line_break_in_headers(*response)) {
+            constexpr auto message = "Line break in a response header";
+            std::cerr << _request.method_string() << ": " << message << "\n";
+            return do_write(helper::server_error(_request, message));
+        }
+
         // These responses never have a body, Beast throws an exception otherwise
         const auto status = response->result();
         if (status == beast::http::status::no_content || status == beast::http::status::not_modified
@@ -442,6 +450,17 @@ private:
         }
 
         return helper::method_not_allowed(_request, allowed_methods);
+    }
+
+    // Not checked by Beast
+    [[nodiscard]] static bool has_line_break_in_headers(const response& sent_response)
+    {
+        constexpr auto line_break = "\r\n";
+
+        return std::any_of(sent_response.begin(), sent_response.end(), [](const auto& header) {
+            return header.name_string().find_first_of(line_break) != std::string_view::npos
+                || header.value().find_first_of(line_break) != std::string_view::npos;
+        });
     }
 
     // The peer closed the TCP connection without ending the TLS session

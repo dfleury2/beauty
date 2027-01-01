@@ -17,7 +17,7 @@ attributes::parse(std::string_view str, char sep)
         // The value may also contain the separator
         const auto separator = a.find('=');
         if (separator != std::string_view::npos) {
-            insert(std::string(a.substr(0, separator)), std::string(a.substr(separator + 1)));
+            insert(beauty::unescape(std::string(a.substr(0, separator))), std::string(a.substr(separator + 1)));
         }
     }
 }

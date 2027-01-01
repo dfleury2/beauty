@@ -173,19 +173,7 @@ url::authorization_header() const
         return {};
     }
 
-    // Unlike in a query string, '+' is not a space: escaped to be kept
-    std::string credentials;
-    for (const char character : login() + ":" + password()) {
-        if (character == '+') {
-            credentials += "%2B";
-        }
-        else {
-            credentials += character;
-        }
-    }
-    credentials = unescape(credentials);
-
-    return "Basic " + base64::encode(credentials);
+    return "Basic " + base64::encode(unescape(escape_plus(login() + ":" + password())));
 }
 
 // --------------------------------------------------------------------------

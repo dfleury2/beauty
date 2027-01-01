@@ -61,6 +61,8 @@ split(const std::string_view& str_view, char sep = '/');
 // --------------------------------------------------------------------------
 BEAUTY_EXPORT std::string escape(const std::string& s);
 BEAUTY_EXPORT std::string unescape(const std::string& s);
+// unescape() changes '+' into a space, which is only valid in a query string: escape it elsewhere
+BEAUTY_EXPORT std::string escape_plus(const std::string& text);
 BEAUTY_EXPORT std::string make_uuid();
 
 // --------------------------------------------------------------------------

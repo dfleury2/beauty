@@ -168,6 +168,24 @@ unescape(const std::string& s)
     return unescaped;
 }
 
+//---------------------------------------------------------------------------
+std::string
+escape_plus(const std::string& text)
+{
+    std::string escaped;
+    escaped.reserve(text.size());
+    for (const char character : text) {
+        if (character == '+') {
+            escaped += "%2B";
+        }
+        else {
+            escaped += character;
+        }
+    }
+
+    return escaped;
+}
+
 // --------------------------------------------------------------------------
 std::string
 make_uuid()

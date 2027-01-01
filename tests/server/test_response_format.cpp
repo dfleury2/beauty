@@ -116,7 +116,7 @@ TEST_CASE_FIXTURE(ResponseFormatFixture, "A header value cannot add another head
     const auto response = get_raw_response(server.port(), "/redirect?to=/%0d%0aSet-Cookie:%20id=1");
 
     INFO("Response: ", response);
-    CHECK(starts_with(response, "HTTP/1.1 "));
+    CHECK(starts_with(response, "HTTP/1.1 500 "));
     CHECK_EQ(response.find("\r\nSet-Cookie:"), std::string::npos);
 }
 

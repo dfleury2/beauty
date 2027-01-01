@@ -245,3 +245,11 @@ TEST_CASE("Uuids made by several threads are unique")
     }
     CHECK_EQ(unique_uuids.size(), thread_count * uuid_count);
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE("Escape only '+'")
+{
+    CHECK_EQ(beauty::escape_plus(""), "");
+    CHECK_EQ(beauty::escape_plus("a+b c%20d"), "a%2Bb c%20d");
+    CHECK_EQ(beauty::unescape(beauty::escape_plus("a+b%2Bc%20d")), "a+b+c d");
+}

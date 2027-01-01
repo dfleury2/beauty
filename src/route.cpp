@@ -145,14 +145,13 @@ route::match(beauty::request& req, bool is_websocket) const noexcept
     for (const auto& segment : _segments) {
         const auto request_segment = next_segment(path, position);
         if (segment[0] == ':') {
-            attrs.insert(segment.substr(1), std::string(request_segment));
+            attrs.insert(segment.substr(1), escape_plus(std::string(request_segment)));
         }
     }
 
     // The query string comes last: it must not replace a path parameter
     if (query_position != std::string_view::npos) {
-        const auto query = target.substr(query_position + 1);
-        attrs.parse(query.substr(0, query.find('?')));
+        attrs.parse(target.substr(query_position + 1));
     }
     req.get_attributes() = std::move(attrs);
 
