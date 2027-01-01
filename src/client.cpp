@@ -7,7 +7,9 @@
 
 #include "session_client.hpp"
 
+#include <memory>
 #include <mutex>
+#include <thread>
 
 namespace beauty
 {
@@ -159,7 +161,7 @@ client::client_response
 client::send_request(beauty::request&& req, const beauty::duration& d,
         const std::string& url)
 {
-    asio::io_context ioc;
+    auto ioc = std::make_unique<asio::io_context>();
 
     boost::system::error_code ec;
     beauty::response response;
@@ -176,7 +178,7 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
 
         if (request_url.is_https()) {
 #if BEAUTY_ENABLE_OPENSSL
-            session_https = std::make_shared<session_client_https>(ioc,
+            session_https = std::make_shared<session_client_https>(*ioc,
                     _app.client_ssl_context());
 
             session_https->run(std::move(req), request_url, d, _body_limit);
@@ -185,12 +187,12 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
 #endif
         }
         else {
-            session_http = std::make_shared<session_client_http>(ioc);
+            session_http = std::make_shared<session_client_http>(*ioc);
             session_http->run(std::move(req), request_url, d, _body_limit);
         }
 
-        ioc.restart();
-        ioc.run();
+        ioc->restart();
+        ioc->run();
 
         response = std::move(
 #if BEAUTY_ENABLE_OPENSSL
@@ -204,6 +206,12 @@ client::send_request(beauty::request&& req, const beauty::duration& d,
     catch(const std::exception&) {
         ec = boost::system::error_code(boost::system::errc::bad_address,
                 boost::system::system_category());
+    }
+
+    // The system cannot interrupt a name resolution, and the destructor of the io_context waits
+    // for its end: it must not delay the timeout
+    if (ec == boost::system::errc::timed_out) {
+        std::thread([ended_ioc = std::move(ioc)]() mutable { ended_ioc.reset(); }).detach();
     }
 
     return std::make_pair(ec, response);

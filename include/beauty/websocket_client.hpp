@@ -38,6 +38,7 @@ public:
     basic_websocket_client(asio::io_context& ioc, url&& url, ws_handler&& handler, StreamArgs&&... stream_args) :
             _websocket(asio::make_strand(ioc), std::forward<StreamArgs>(stream_args)...),
             _resolver(_websocket.get_executor()),
+            _connection_timer(_websocket.get_executor()),
             _url(std::move(url)),
             _ws_handler(std::move(handler))
     {}
@@ -59,6 +60,14 @@ public:
         if (port_view.empty()) {
             port_view = is_ssl ? "443" : "80";
         }
+
+        // For the name resolution and the TCP connection, the next steps have their own timeouts
+        _connection_timer.expires_after(_timeouts.handshake_timeout);
+        _connection_timer.async_wait([me = this->shared_from_this()](auto ec) {
+            if (!ec && me->_status == status::connecting) {
+                me->fail(asio::error::timed_out, "connect");
+            }
+        });
 
         _resolver.async_resolve(
                 _url.host(),
@@ -84,7 +93,8 @@ public:
                 [me = this->shared_from_this()] { me->do_close(); });
     }
 
-    // Before run(): the connection is closed when the server is silent for too long
+    // Before run(): the connection is closed when the server is silent for too long.
+    // handshake_timeout is also the one of the name resolution with the TCP connection.
     using timeout_settings = beast::websocket::stream_base::timeout;
     [[nodiscard]] const timeout_settings& timeouts() const { return _timeouts; }
     void timeouts(const timeout_settings& settings) { _timeouts = settings; }
@@ -113,6 +123,11 @@ private:
             return fail(ec, "resolve");
         }
 
+        // The timeout cannot interrupt the resolution
+        if (is_closed()) {
+            return;
+        }
+
         // Make the connection on the IP address we get from a lookup
         beast::get_lowest_layer(_websocket).async_connect(
                 results,
@@ -125,6 +140,7 @@ private:
         if (ec) {
             return fail(ec, "connect");
         }
+        _connection_timer.cancel();
 
         if constexpr(is_ssl) {
             this->do_ssl_handshake();
@@ -353,6 +369,7 @@ private:
     void close_socket()
     {
         _status = status::closed;
+        _connection_timer.cancel();
         beast::get_lowest_layer(_websocket).close();
     }
 
@@ -383,6 +400,7 @@ private:
 private:
     beast::websocket::stream<Stream> _websocket;
     asio::ip::tcp::tcp::resolver _resolver; // On the strand of the websocket
+    asio::steady_timer _connection_timer;   // On the same strand
     std::atomic<status> _status{status::connecting};
     std::atomic<bool> _is_close_requested{false};
     bool _is_closing{false}; // On the strand: after the messages sent before close()
