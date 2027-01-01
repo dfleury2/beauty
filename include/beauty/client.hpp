@@ -239,6 +239,10 @@ public:
     void ws_connect(); // Connect again, nothing to do when the connection is still open
     void ws_send(std::string&& data);
 
+    // Send the waiting messages, then close the connection. on_disconnect is called at the end,
+    // without on_error. ws_connect() can be used at once to open another connection.
+    void ws_close();
+
 private:
     static constexpr std::uint64_t default_body_limit = 25 * 1024 * 1024; // 25 MiB
 

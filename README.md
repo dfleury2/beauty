@@ -238,6 +238,15 @@ main(int argc, char* argv[])
 {
     beauty::client client;
 
+    // Nothing to do when the connection is already open again
+    const auto connect_later = [&client] {
+        std::cout << "Retrying connection in 1s..." << std::endl;
+        beauty::after(1.0, [&client] {
+            std::cout << "Trying connection..." << std::endl;
+            client.ws_connect();
+        });
+    };
+
     client.ws(argv[1], beauty::ws_handler{
         .on_connect = [](const beauty::ws_context& ctx) {
             std::cout << "--- Connected --- to: " << ctx.remote_endpoint << std::endl;
@@ -248,17 +257,13 @@ main(int argc, char* argv[])
             std::cout << "\n---" << std::endl;
 
         },
-        .on_disconnect = [&client](const beauty::ws_context& ctx) {
+        .on_disconnect = [connect_later](const beauty::ws_context& ctx) {
             std::cout << "--- Disconnected ---" << std::endl;
+            connect_later();
         },
-        .on_error = [&client](boost::system::error_code ec, const char* what) {
+        .on_error = [connect_later](boost::system::error_code ec, const char* what) {
             std::cout << "--- Error: " << ec << ", " << ec.message() << ": " << what << std::endl;
-
-            std::cout << "Retrying connection on error in 1s..." << std::endl;
-            beauty::after(1.0, [&client] {
-                std::cout << "Trying connection..." << std::endl;
-                client.ws_connect();
-            });
+            connect_later();
         }
     });
 
@@ -270,8 +275,14 @@ main(int argc, char* argv[])
         std::cout.flush();
         client.ws_send(std::move(line));
     }
+
+    // The callbacks use the client: end them before its destruction
+    beauty::stop();
 }
 ```
+
+`client.ws_close()` closes the connection without stopping the application, once the waiting
+messages are sent. On the server side, `ctx.ws_session.lock()->close()` closes a session.
 
 
 Further examples can be found into the binaries directory at the root of the project.

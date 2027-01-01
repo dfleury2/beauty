@@ -270,6 +270,7 @@ struct WebsocketSslFixture : ClientSslFixture
             add_event(std::string(data, size));
         };
         handler.on_error = [this](boost::system::error_code, const char* what) { add_event(what); };
+        handler.on_disconnect = [this](const beauty::ws_context&) { add_event("disconnected"); };
 
         client.ws("wss://" + host + ":" + std::to_string(server.port()) + "/echo?token=abc",
             std::move(handler));
@@ -313,6 +314,9 @@ TEST_CASE_FIXTURE(WebsocketSslFixture, "Secure websocket client accepts a verifi
 
     client.ws_send("hello");
     CHECK_EQ(next_event(), "abc:hello");
+
+    client.ws_close();
+    CHECK_EQ(next_event(), "disconnected");
 }
 
 // --------------------------------------------------------------------------

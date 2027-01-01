@@ -2,6 +2,7 @@
 
 #include <beauty/application.hpp>
 #include <beauty/server.hpp>
+#include <beauty/websocket_session.hpp>
 
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
@@ -10,7 +11,9 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace asio = boost::asio;
 namespace beast = boost::beast;
@@ -27,7 +30,10 @@ struct WebsocketErrorFixture
     WebsocketErrorFixture()
     {
         beauty::ws_handler handler;
-        handler.on_connect = [this](const beauty::ws_context&) { session_connected.set_value(); };
+        handler.on_connect = [this](const beauty::ws_context& context) {
+            session = context.ws_session;
+            session_connected.set_value();
+        };
         handler.on_error = [this](boost::system::error_code, const char*) { ++error_count; };
         handler.on_disconnect = [this](const beauty::ws_context&) {
             session_disconnected.set_value();
@@ -41,6 +47,7 @@ struct WebsocketErrorFixture
         REQUIRE(session_connected.get_future().wait_for(timeout) == std::future_status::ready);
     }
 
+    std::weak_ptr<beauty::websocket_session> session;
     std::promise<void> session_connected;
     std::promise<void> session_disconnected;
     std::atomic<int> error_count{0};
@@ -67,6 +74,34 @@ TEST_CASE_FIXTURE(WebsocketErrorFixture, "WebSocket server handler is not notifi
 {
     client.close(beast::websocket::close_code::normal);
 
+    REQUIRE(session_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
+    CHECK_EQ(error_count.load(), 0);
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WebsocketErrorFixture, "WebSocket closed by the server after the waiting messages")
+{
+    if (const auto opened_session = session.lock()) {
+        opened_session->send("first");
+        opened_session->send("last");
+        opened_session->close();
+        opened_session->close(); // Nothing more to do
+        opened_session->send("too late");
+    }
+
+    // Until the end of the connection
+    std::vector<std::string> messages;
+    boost::system::error_code ec;
+    while (!ec) {
+        beast::flat_buffer buffer;
+        client.read(buffer, ec);
+        if (!ec) {
+            messages.push_back(beast::buffers_to_string(buffer.data()));
+        }
+    }
+
+    CHECK_EQ(ec, beast::websocket::error::closed);
+    CHECK(messages == std::vector<std::string>{"first", "last"});
     REQUIRE(session_disconnected.get_future().wait_for(timeout) == std::future_status::ready);
     CHECK_EQ(error_count.load(), 0);
 }

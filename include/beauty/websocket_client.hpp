@@ -76,12 +76,30 @@ public:
                 });
     }
 
+    // Send the waiting messages, then close the connection: on_disconnect is called at the end
+    void close() {
+        _is_close_requested = true;
+        beast::net::post(
+                _websocket.get_executor(),
+                [me = this->shared_from_this()] { me->do_close(); });
+    }
+
     [[nodiscard]] const beauty::url& target_url() const { return _url; }
     [[nodiscard]] const ws_handler& handler() const { return _ws_handler; }
-    [[nodiscard]] bool is_closed() const { return _status == status::closed; }
+
+    // Closed, or soon: another client can already be used
+    [[nodiscard]] bool is_ended() const { return is_closed() || _is_close_requested; }
 
 private:
     enum class status { connecting, connected, closed };
+
+    [[nodiscard]] bool is_closed() const { return _status == status::closed; }
+
+    // Nothing else to send, the server has been told of the end of the connection
+    [[nodiscard]] bool is_close_sent() const
+    {
+        return _is_closing && _status == status::connected && _queue.empty();
+    }
 
     static constexpr bool is_ssl = !std::is_same_v<Stream, beast::tcp_stream>;
 
@@ -201,6 +219,9 @@ private:
         if (!_queue.empty()) {
             write_next();
         }
+        else if (_is_closing) {
+            close_websocket();
+        }
 
         do_read();
     }
@@ -219,7 +240,7 @@ private:
     {
         //std::cout << "websocket_client: " << _ws_context.uuid << " - on read" << std::endl;
         if (ec == beast::websocket::error::closed) {
-            close();
+            close_socket();
             return disconnect();
         }
 
@@ -236,7 +257,7 @@ private:
     void do_write(std::string&& str, bool binary_mode)
     {
         // The message is lost
-        if (is_closed()) {
+        if (is_closed() || _is_closing) {
             return _ws_handler.on_error(asio::error::not_connected, "write");
         }
 
@@ -276,6 +297,32 @@ private:
         if (!_queue.empty()) {
             write_next();
         }
+        else if (_is_closing) {
+            close_websocket();
+        }
+    }
+
+    void do_close()
+    {
+        if (is_closed() || _is_closing) {
+            return;
+        }
+        _is_closing = true;
+
+        // Otherwise after the connection, or after the last message
+        if (_status == status::connected && _queue.empty()) {
+            close_websocket();
+        }
+    }
+
+    // Beast closes the connection if the server does not answer in time
+    void close_websocket()
+    {
+        _websocket.async_close(
+                beast::websocket::close_code::normal,
+                [me = this->shared_from_this()](auto ec) {
+                    me->fail(ec, "close");
+                });
     }
 
     void
@@ -286,14 +333,19 @@ private:
             return;
         }
 
-        // Before the callbacks: they may connect again
-        close();
+        // The end of a connection closed by the user is not an error
+        const bool is_error = !is_close_sent();
 
-        _ws_handler.on_error(ec, what);
+        // Before the callbacks: they may connect again
+        close_socket();
+
+        if (is_error) {
+            _ws_handler.on_error(ec, what);
+        }
         disconnect();
     }
 
-    void close()
+    void close_socket()
     {
         _status = status::closed;
         beast::get_lowest_layer(_websocket).close();
@@ -313,6 +365,8 @@ private:
     beast::websocket::stream<Stream> _websocket;
     asio::ip::tcp::tcp::resolver _resolver; // On the strand of the websocket
     std::atomic<status> _status{status::connecting};
+    std::atomic<bool> _is_close_requested{false};
+    bool _is_closing{false}; // On the strand: after the messages sent before close()
     beast::flat_buffer _buffer;
     url _url;
     ws_handler _ws_handler;

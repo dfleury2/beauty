@@ -31,6 +31,10 @@ public:
     virtual ~websocket_session() = default;
 
     virtual void send(std::string&& msg, bool binary_mode = false) = 0;
+
+    // Send the waiting messages, then close the connection. on_disconnect is called at the end,
+    // without on_error. Not pure: the existing derived classes do not have it.
+    virtual void close() {}
 };
 
 // --------------------------------------------------------------------------
@@ -108,6 +112,12 @@ public:
                 });
     }
 
+    void close() override {
+        beast::net::post(
+                _websocket.get_executor(),
+                [me = this->shared_from_this()] { me->do_close(); });
+    }
+
 private:
     beast::websocket::stream<Stream> _websocket;
     beast::flat_buffer _buffer;
@@ -124,6 +134,7 @@ private:
     std::deque<message> _queue;   // The first message is being sent, the other ones are waiting
     std::size_t _waiting_size{0}; // In bytes, without the message being sent
     const std::size_t _queue_limit;
+    bool _is_closing{false}; // No more message after the waiting ones
 
 private:
     static asio::ip::tcp::socket& tcp_socket(asio::ip::tcp::socket& socket) { return socket; }
@@ -188,6 +199,11 @@ private:
         if (ec == beast::websocket::error::closed)
             return;
 
+        // The end of a connection closed by the user is not an error
+        if (ec && _is_closing && _queue.empty()) {
+            return;
+        }
+
         if (ec) {
             return fail(ec, "read");
         }
@@ -204,7 +220,7 @@ private:
 
     void do_write(std::string&& str, bool binary_mode)
     {
-        if (!is_open()) {
+        if (!is_open() || _is_closing) {
             return;
         }
 
@@ -261,6 +277,30 @@ private:
                         me->on_write(ec, size);
                     });
         }
+        else if (_is_closing) {
+            close_websocket();
+        }
+    }
+
+    void do_close()
+    {
+        if (!is_open() || _is_closing) {
+            return;
+        }
+        _is_closing = true;
+
+        // Otherwise after the last message
+        if (_queue.empty()) {
+            close_websocket();
+        }
+    }
+
+    // Beast closes the connection if the client does not answer in time
+    void close_websocket()
+    {
+        _websocket.async_close(
+                beast::websocket::close_code::normal,
+                [me = this->shared_from_this()](auto /* ec */) {}); // Disconnected once destroyed
     }
 };
 

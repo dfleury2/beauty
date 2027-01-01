@@ -17,6 +17,15 @@ main(int argc, char* argv[])
 
         beauty::client client;
 
+        // Nothing to do when the connection is already open again
+        const auto connect_later = [&client] {
+          std::cout << "Retrying connection in 1s..." << std::endl;
+          beauty::after(1.0, [&client] {
+            std::cout << "Trying connection..." << std::endl;
+            client.ws_connect();
+          });
+        };
+
         beauty::ws_handler handler;
         handler.on_connect = [](const beauty::ws_context& ctx) {
           std::cout << "--- Connected --- to: " << ctx.remote_endpoint << std::endl;
@@ -27,18 +36,14 @@ main(int argc, char* argv[])
           std::cout << "\n---" << std::endl;
 
         };
-        handler.on_disconnect = [&client](const beauty::ws_context& ctx) {
+        handler.on_disconnect = [connect_later](const beauty::ws_context& ctx) {
           std::cout << "--- Disconnected ---" << std::endl;
+          connect_later();
         };
-        handler.on_error = [&client](boost::system::error_code ec, const char* what) {
+        handler.on_error = [connect_later](boost::system::error_code ec, const char* what) {
           std::cout << "--- Error: " << ec << ", " << ec.message() << ": "
                     << what << std::endl;
-
-          std::cout << "Retrying connection on error in 1s..." << std::endl;
-          beauty::after(1.0, [&client] {
-            std::cout << "Trying connection..." << std::endl;
-            client.ws_connect();
-          });
+          connect_later();
         };
 
         client.ws(argv[1], std::move(handler));
@@ -51,6 +56,9 @@ main(int argc, char* argv[])
             std::cout.flush();
             client.ws_send(std::move(line));
         }
+
+        // The callbacks use the client: end them before its destruction
+        beauty::stop();
     }
     catch(const std::exception& ex) {
         std::cout << ex.what() << std::endl;

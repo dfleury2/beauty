@@ -47,6 +47,13 @@ public:
     bool wait_disconnected() { return wait([this] { return _disconnect_count > 0; }); }
     bool wait_error() { return wait([this] { return _error_count > 0; }); }
 
+    int error_count()
+    {
+        const std::lock_guard lock(_mutex);
+
+        return _error_count;
+    }
+
     // Empty if nothing is received
     std::string wait_message()
     {
@@ -140,6 +147,23 @@ public:
         }
 
         return is_received;
+    }
+
+    // False if the client does not end the connection with a close message
+    bool wait_close()
+    {
+        beast::flat_buffer buffer;
+        boost::system::error_code read_ec;
+        _websocket->async_read(buffer, [&](boost::system::error_code ec, std::size_t) { read_ec = ec; });
+        run();
+
+        // The buffer is destroyed: end the pending read
+        if (!read_ec) {
+            _websocket->next_layer().close();
+            run();
+        }
+
+        return read_ec == beast::websocket::error::closed;
     }
 
 private:
@@ -252,6 +276,55 @@ TEST_CASE_FIXTURE(WsReconnectionFixture, "Websocket client keeps its connection 
 
     client.ws_send("message");
     CHECK(server.receive("message"));
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WsReconnectionFixture, "Websocket client closes its connection after the waiting messages")
+{
+    client.ws(server.url(), events.make_handler());
+
+    SUBCASE("Once connected") {
+        server.accept();
+        REQUIRE(events.wait_connected(1));
+        client.ws_send("first");
+        client.ws_send("last");
+        client.ws_close();
+        client.ws_close(); // Nothing more to do
+    }
+
+    SUBCASE("Before the connection") {
+        client.ws_send("last");
+        client.ws_close();
+        wait_worker();
+        server.accept();
+    }
+
+    CHECK(server.receive("last"));
+    CHECK(server.wait_close());
+    CHECK(events.wait_disconnected());
+    CHECK_EQ(events.error_count(), 0);
+
+    // This message is lost
+    client.ws_send("too late");
+    CHECK(events.wait_error());
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WsReconnectionFixture, "Websocket client connects again just after closing its connection")
+{
+    client.ws(server.url(), events.make_handler());
+    server.accept();
+    REQUIRE(events.wait_connected(1));
+
+    client.ws_close();
+    client.ws_connect();
+    CHECK(server.wait_close());
+    server.accept();
+    REQUIRE(events.wait_connected(2));
+
+    client.ws_send("message");
+    CHECK(server.receive("message"));
+    CHECK_EQ(events.error_count(), 0);
 }
 
 // --------------------------------------------------------------------------

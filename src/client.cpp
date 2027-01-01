@@ -344,7 +344,7 @@ client::ws_connect()
     // A closed connection cannot be used again: replace the client
 #if BEAUTY_ENABLE_OPENSSL
     if (const auto previous = _websocket_client_ssl) {
-        if (!previous->is_closed()) {
+        if (!previous->is_ended()) {
             return;
         }
 
@@ -360,7 +360,7 @@ client::ws_connect()
     }
 #endif
     if (const auto previous = _websocket_client) {
-        if (!previous->is_closed()) {
+        if (!previous->is_ended()) {
             return;
         }
 
@@ -393,6 +393,27 @@ client::ws_send(std::string&& data)
 #endif
     if (current) {
         current->send(std::move(data));
+    }
+}
+
+// --------------------------------------------------------------------------
+void
+client::ws_close()
+{
+    std::unique_lock lock(websocket_client_mutex);
+    const auto current = _websocket_client;
+#if BEAUTY_ENABLE_OPENSSL
+    const auto current_ssl = _websocket_client_ssl;
+#endif
+    lock.unlock();
+
+#if BEAUTY_ENABLE_OPENSSL
+    if (current_ssl) {
+        return current_ssl->close();
+    }
+#endif
+    if (current) {
+        current->close();
     }
 }
 
