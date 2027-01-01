@@ -41,7 +41,8 @@ public:
     application(application&&) = delete;
     application& operator=(application&&) = delete;
 
-    // Start the thread pool, running the event loop, not blocking
+    // Start the thread pool, running the event loop, not blocking. When a handler starts the
+    // application again after a stop, the other handlers wait for the end of the running ones.
     void start(int concurrency = 1);
 
     bool is_started() const { return _state == State::started; }
@@ -98,8 +99,10 @@ public:
 
 private:
     bool is_worker() const { return _work.get_executor().running_in_this_thread(); }
+    bool is_ending() const { return _active_threads > 0 && (is_stopped() || _next_concurrency > 0); }
     void wait_workers() const;
-    void end_active_thread();
+    void start_workers(int concurrency);
+    bool end_active_thread(); // True if the event loop is started again
 
 private:
     asio::io_context            _ioc;
@@ -124,6 +127,7 @@ private:
                                      // Never held to wait for a handler.
     mutable std::condition_variable _state_changed;
     int                _active_threads{0}; // Threads of start() and run() which may still run a handler
+    int                _next_concurrency{0}; // Workers to start once the active threads are ended, if any
 
     std::string _thread_name_prefix = "beauty:wkr_";
 };

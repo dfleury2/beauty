@@ -7,8 +7,10 @@
 
 #include <boost/asio.hpp>
 
+#include <algorithm>
 #include <iostream>
 #include <memory>
+#include <utility>
 
 namespace {
 // --------------------------------------------------------------------------
@@ -106,6 +108,15 @@ application::start(int concurrency)
         return;
     }
 
+    // Usually called by a handler: the last active thread will start the workers
+    const int worker_count = std::max(1, concurrency);
+    if (is_ending()) {
+        _next_concurrency = worker_count;
+        _state = State::started;
+        _state_changed.notify_all();
+        return;
+    }
+
     if (is_stopped()) {
         // The application was started before, we need
         // to restart the ioc cleanly
@@ -114,9 +125,16 @@ application::start(int concurrency)
     _state = State::started;
     _state_changed.notify_all();
 
-    // Run the I/O service on the requested number of threads. The previous ones are
-    // still there when a handler starts the application again.
-    for (int worker = 0; worker < std::max(1, concurrency); ++worker) {
+    start_workers(worker_count);
+}
+
+// --------------------------------------------------------------------------
+// Run the I/O service on the requested number of threads
+// --------------------------------------------------------------------------
+void
+application::start_workers(int concurrency)
+{
+    for (int worker = 0; worker < concurrency; ++worker) {
         int id = ++_active_threads;
         _threads.emplace_back([this, id] {
             beauty::thread_set_name(_thread_name_prefix + std::to_string(id));
@@ -157,6 +175,7 @@ application::stop(bool reset)
         return wait_workers();
     }
     _state = State::stopped;
+    _next_concurrency = 0;
     _state_changed.notify_all();
 
     if (reset) {
@@ -205,13 +224,28 @@ application::wait_workers() const
 }
 
 // --------------------------------------------------------------------------
-void
+bool
 application::end_active_thread()
 {
     // Notified with the lock: the application may be destroyed just after
     const std::lock_guard lock(_state_mutex);
     --_active_threads;
+    const bool is_started_again = _next_concurrency > 0;
+
+    // The event loop can only be restarted once nobody uses it anymore
+    if (is_started_again && _active_threads == 0) {
+        // Only the end of the previous workers, this one cannot wait for itself
+        const auto ended_workers = std::partition(_threads.begin(), _threads.end(),
+            [](const std::thread& worker) { return worker.get_id() == std::this_thread::get_id(); });
+        std::for_each(ended_workers, _threads.end(), [](std::thread& worker) { worker.join(); });
+        _threads.erase(ended_workers, _threads.end());
+
+        ioc().restart();
+        start_workers(std::exchange(_next_concurrency, 0));
+    }
     _state_changed.notify_all();
+
+    return is_started_again;
 }
 
 // --------------------------------------------------------------------------
@@ -220,25 +254,37 @@ application::run()
 {
     if (!is_ioc_owner()) return;
 
-    {
-        const std::lock_guard lock(_state_mutex);
-        if (is_stopped()) {
-            ioc().restart();
-        }
-        _state = State::started;
-        ++_active_threads;
-        _state_changed.notify_all();
-    }
+    // Again each time a handler stops then starts the application
+    bool is_started_again = false;
+    do {
+        {
+            // The event loop cannot be restarted while the previous handlers are running
+            std::unique_lock lock(_state_mutex);
+            if (!is_worker()) {
+                _state_changed.wait(lock, [this] { return !is_ending(); });
+            }
 
-    // Run
-    try {
-        ioc().run();
-    }
-    catch(...) {
-        end_active_thread();
-        throw;
-    }
-    end_active_thread();
+            if (is_stopped()) {
+                if (is_started_again) {
+                    return; // Stopped since then
+                }
+                ioc().restart();
+            }
+            _state = State::started;
+            ++_active_threads;
+            _state_changed.notify_all();
+        }
+
+        // Run
+        try {
+            ioc().run();
+        }
+        catch(...) {
+            end_active_thread();
+            throw;
+        }
+        is_started_again = end_active_thread();
+    } while (is_started_again);
 }
 
 // --------------------------------------------------------------------------

@@ -4,6 +4,7 @@
 #include <beauty/application.hpp>
 #include <beauty/timer.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -408,4 +409,192 @@ TEST_CASE("Stop waits for the handler of a thread calling run")
     CHECK(is_handler_finished);
 
     runner.join();
+}
+
+// --------------------------------------------------------------------------
+// Handlers which try to run at the same time, each one on its own thread
+// --------------------------------------------------------------------------
+static int
+count_running_together(beauty::application& app, int handler_count)
+{
+    using clock = std::chrono::steady_clock;
+
+    constexpr auto max_wait = std::chrono::milliseconds(200);
+
+    std::atomic_int running_count = 0;
+    std::atomic_int max_running_count = 0;
+    std::atomic_int remaining_count = handler_count;
+    for (int handler = 0; handler < handler_count; ++handler) {
+        app.post([&] {
+            ++running_count;
+            const auto deadline = clock::now() + max_wait;
+            while (max_running_count < handler_count && clock::now() < deadline) {
+                max_running_count = std::max(max_running_count.load(), running_count.load());
+                std::this_thread::yield();
+            }
+            --running_count;
+            --remaining_count;
+        });
+    }
+
+    const auto deadline = clock::now() + std::chrono::seconds(5);
+    while (remaining_count != 0 && clock::now() < deadline) {
+        std::this_thread::yield();
+    }
+    app.stop(); // No more handler using the local variables
+
+    return max_running_count;
+}
+
+// --------------------------------------------------------------------------
+// The previous workers must not stay with the new ones
+// --------------------------------------------------------------------------
+TEST_CASE("Application started again by a handler")
+{
+    constexpr auto timeout = std::chrono::seconds(2);
+
+    std::promise<void> started_again;
+    auto is_started_again = started_again.get_future().share();
+    std::promise<void> handler_running;
+    auto is_handler_running = handler_running.get_future().share();
+    beauty::application app; // Destroyed first, its handlers use the objects above
+
+    // Another handler is still running during the stop and the start
+    app.start(2);
+    app.post([&] {
+        handler_running.set_value();
+        is_started_again.wait_for(timeout);
+    });
+
+    int worker_count = 0;
+    SUBCASE("Smaller pool") { worker_count = 1; }
+    SUBCASE("Larger pool") { worker_count = 4; }
+
+    app.post([&] {
+        is_handler_running.wait_for(timeout);
+        app.stop();
+        app.start(worker_count);
+        started_again.set_value();
+    });
+    REQUIRE_EQ(is_started_again.wait_for(timeout), std::future_status::ready);
+    CHECK(app.is_started());
+
+    CHECK_EQ(count_running_together(app, worker_count + 1), worker_count);
+}
+
+// --------------------------------------------------------------------------
+// run() only returns when the application is stopped, not when it is restarted
+// --------------------------------------------------------------------------
+TEST_CASE("Application started again by a handler of run")
+{
+    constexpr auto timeout = std::chrono::seconds(2);
+    constexpr auto short_wait = std::chrono::milliseconds(100);
+
+    std::promise<void> started_again;
+    std::promise<void> handler_called;
+    beauty::application app; // Destroyed first, its handlers use the objects above
+
+    app.post([&] {
+        app.stop();
+        app.start();
+        started_again.set_value();
+    });
+    auto run_ended = std::async(std::launch::async, [&app] { app.run(); });
+    REQUIRE_EQ(started_again.get_future().wait_for(timeout), std::future_status::ready);
+
+    app.post([&handler_called] { handler_called.set_value(); });
+    CHECK_EQ(handler_called.get_future().wait_for(timeout), std::future_status::ready);
+    CHECK_EQ(run_ended.wait_for(short_wait), std::future_status::timeout);
+
+    app.stop();
+    CHECK_EQ(run_ended.wait_for(timeout), std::future_status::ready);
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Application started then stopped again by a handler")
+{
+    constexpr auto timeout = std::chrono::seconds(2);
+
+    beauty::application app;
+    app.post([&app] {
+        app.stop();
+        app.start();
+        app.stop();
+    });
+    auto run_ended = std::async(std::launch::async, [&app] { app.run(); });
+
+    CHECK_EQ(run_ended.wait_for(timeout), std::future_status::ready);
+    CHECK(app.is_stopped());
+    app.stop();
+}
+
+// --------------------------------------------------------------------------
+// A timer does not start again when its callback sees a stopped application
+// --------------------------------------------------------------------------
+TEST_CASE("The first handler sees a started application")
+{
+    constexpr auto timeout = std::chrono::seconds(2);
+    constexpr int round_count = 50;
+    constexpr int worker_count = 8; // The first ones run while the others are created
+
+    int stopped_count = 0;
+    for (int round = 0; round < round_count; ++round) {
+        std::promise<bool> is_started;
+        auto is_started_result = is_started.get_future();
+        beauty::application app; // Destroyed first, its handlers use the objects above
+
+        // This handler waits for the second start
+        app.start();
+        app.stop();
+        app.post([&] { is_started.set_value(app.is_started()); });
+        app.start(worker_count);
+
+        REQUIRE_EQ(is_started_result.wait_for(timeout), std::future_status::ready);
+        if (!is_started_result.get()) {
+            ++stopped_count;
+        }
+    }
+
+    CHECK_EQ(stopped_count, 0);
+}
+
+// --------------------------------------------------------------------------
+// The event loop must not be restarted while a worker is still using it
+// --------------------------------------------------------------------------
+TEST_CASE("Run called while the handler which stopped the application is running")
+{
+    constexpr auto timeout = std::chrono::seconds(2);
+    constexpr auto handler_duration = std::chrono::milliseconds(100);
+
+    std::promise<void> stopped;
+    beauty::application app; // Destroyed first, its handlers use the objects above
+
+    bool is_started_again = false;
+    int thread_count = 0;
+    SUBCASE("Only stopped") {
+        thread_count = 1; // The one of run()
+    }
+    SUBCASE("Started again") {
+        is_started_again = true;
+        thread_count = 2; // With the new worker
+    }
+
+    app.start();
+    app.post([&] {
+        app.stop();
+        if (is_started_again) {
+            app.start();
+        }
+        stopped.set_value();
+        std::this_thread::sleep_for(handler_duration);
+    });
+    REQUIRE_EQ(stopped.get_future().wait_for(timeout), std::future_status::ready);
+
+    auto run_ended = std::async(std::launch::async, [&app] { app.run(); });
+    while (!app.is_started()) {
+        std::this_thread::yield();
+    }
+
+    CHECK_EQ(count_running_together(app, thread_count + 1), thread_count);
+    CHECK_EQ(run_ended.wait_for(timeout), std::future_status::ready);
 }
