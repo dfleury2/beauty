@@ -15,10 +15,12 @@
 #include <cstddef>
 #include <deque>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 
 namespace asio = boost::asio;
@@ -344,6 +346,71 @@ TEST_CASE_FIXTURE(WebsocketSslFixture, "Secure websocket client can connect agai
     CHECK_EQ(next_event(), "abc:hello");
 }
 
+// --------------------------------------------------------------------------
+// The server sends its response, but never answers to the end of the TLS session
+// --------------------------------------------------------------------------
+TEST_CASE("HTTPS client does not wait for the server to end the TLS session")
+{
+    constexpr auto timeout = std::chrono::seconds(3);
+
+    const auto certificates = make_localhost_certificates();
+    asio::ssl::context server_context(asio::ssl::context::tls_server);
+    server_context.use_certificate_chain(asio::buffer(certificates.certificat_chain));
+    server_context.use_private_key(asio::buffer(certificates.private_key), asio::ssl::context::pem);
+
+    asio::io_context server_ioc;
+    asio::ip::tcp::acceptor acceptor(server_ioc, {asio::ip::make_address("127.0.0.1"), 0});
+    const std::string url = "https://127.0.0.1:" + std::to_string(acceptor.local_endpoint().port()) + "/";
+    std::string header = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n";
+    std::promise<void> test_ended;
+
+    beauty::application app;
+    app.client_ssl_context().set_verify_mode(asio::ssl::verify_none); // Self-signed certificate
+    std::function<void()> use_client;
+
+    SUBCASE("Synchronous") {
+        use_client = [&] { CHECK_FALSE(beauty::client(app).get(url).first); };
+    }
+
+    SUBCASE("Asynchronous") {
+        SUBCASE("Connection kept open") {}
+        SUBCASE("Connection: close") { header += "Connection: close\r\n"; }
+
+        use_client = [&] {
+            std::promise<bool> succeeded;
+            beauty::client client(app);
+            client.get(url, [&](boost::system::error_code ec, beauty::response&&) {
+                succeeded.set_value(!ec);
+            });
+            CHECK(succeeded.get_future().get());
+        };
+    }
+
+    std::thread server([&] {
+        boost::system::error_code ec;
+        asio::ssl::stream<asio::ip::tcp::socket> stream(server_ioc, server_context);
+        acceptor.accept(stream.next_layer(), ec);
+        stream.handshake(asio::ssl::stream_base::server, ec);
+
+        beast::flat_buffer buffer;
+        beast::http::request<beast::http::empty_body> request;
+        beast::http::read(stream, buffer, request, ec);
+        asio::write(stream, asio::buffer(header + "\r\n"), ec);
+
+        test_ended.get_future().wait();
+    });
+
+    auto client_ended = std::async(std::launch::async, [&] {
+        use_client();
+        app.stop();
+    });
+    CHECK(client_ended.wait_for(timeout) == std::future_status::ready);
+
+    // Closes the connection, even if the client is still waiting
+    test_ended.set_value();
+    server.join();
+}
+
 #if defined(_WIN32)
 // --------------------------------------------------------------------------
 // OpenSSL does not use the Windows certificates by itself
@@ -354,6 +421,45 @@ TEST_CASE("HTTPS client trusts the authorities of Windows")
     auto* store = SSL_CTX_get_cert_store(app.client_ssl_context().native_handle());
 
     CHECK_GT(sk_X509_OBJECT_num(X509_STORE_get0_objects(store)), 0);
+}
+#elif defined(__linux__)
+// --------------------------------------------------------------------------
+// OpenSSL may be built with another default directory than the system one
+// --------------------------------------------------------------------------
+static bool is_trusted(X509_STORE* store, X509* certificate)
+{
+    X509_STORE_CTX* verification = X509_STORE_CTX_new();
+    X509_STORE_CTX_init(verification, store, certificate, nullptr);
+    X509_STORE_CTX_set_flags(verification, X509_V_FLAG_NO_CHECK_TIME);
+    const bool is_verified = X509_verify_cert(verification) == 1;
+    X509_STORE_CTX_free(verification);
+
+    return is_verified;
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("HTTPS client trusts the authorities of Linux")
+{
+    // Debian, Ubuntu, Alpine...
+    BIO* system_file = BIO_new_file("/etc/ssl/certs/ca-certificates.crt", "r");
+    if (!system_file) {
+        MESSAGE("No system authorities, nothing to check");
+        return;
+    }
+    X509* authority = PEM_read_bio_X509(system_file, nullptr, nullptr, nullptr);
+    BIO_free(system_file);
+    REQUIRE(authority);
+
+    beauty::application app;
+    X509_STORE* client_store = SSL_CTX_get_cert_store(app.client_ssl_context().native_handle());
+    CHECK(is_trusted(client_store, authority));
+
+    // Not accepted without the authorities of the system
+    X509_STORE* empty_store = X509_STORE_new();
+    CHECK_FALSE(is_trusted(empty_store, authority));
+
+    X509_STORE_free(empty_store);
+    X509_free(authority);
 }
 #endif
 

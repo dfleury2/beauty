@@ -460,6 +460,8 @@ private:
         boost::system::error_code ec;
         if constexpr(SSL) {
 #if BEAUTY_ENABLE_OPENSSL
+            // Tell the server, but never wait for its answer: it may not come
+            _stream->lowest_layer().non_blocking(true, ec);
             _stream->shutdown(ec);
             _stream->lowest_layer().close(ec);
 #endif
