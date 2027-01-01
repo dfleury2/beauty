@@ -263,21 +263,34 @@ server::enable_swagger(const char* swagger_entrypoint)
         boost::json::object paths;
         for (const auto&[verb, routes] : _router) {
             for (auto&& route : routes) {
+                // OpenAPI only describes HTTP
+                if (route.is_websocket()) {
+                    continue;
+                }
+
                 boost::json::object description = {
                         {"description", route.route_info().description}
                 };
+
+                // At least one response is required, but the route does not give them
+                boost::json::object default_response;
+                default_response["description"] = "Undefined";
+                boost::json::object responses;
+                responses["default"] = std::move(default_response);
+                description["responses"] = std::move(responses);
 
                 if (!route.route_info().route_parameters.empty()) {
                     description["parameters"] = boost::json::array();
                     boost::json::array parameters;
                     for (const auto& param : route.route_info().route_parameters) {
+                        const std::string type = param.type.empty() ? "string" : param.type;
                         parameters.push_back(boost::json::object{
                             {"name",        param.name},
                             {"in",          param.in},
                             {"description", param.description},
                             {"required",    param.required},
                             {"schema", {
-                                {"type", param.type},
+                                {"type", type},
                                 {"format", param.format}
                             }}
                         });

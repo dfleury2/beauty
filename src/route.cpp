@@ -61,7 +61,7 @@ route::extract_route_info()
           route_parameter.name = segment.data() + 1;
           route_parameter.in = "path";
           route_parameter.description = "Undefined";
-          route_parameter.type = "Undefined";
+          route_parameter.type = "string";
           route_parameter.format = "";
           route_parameter.required = true;
 
