@@ -3,6 +3,7 @@
 #include <boost/system/system_error.hpp>
 #include <beauty/export.hpp>
 
+#include <chrono>
 #include <vector>
 #include <string>
 #include <string_view>
@@ -64,6 +65,8 @@ BEAUTY_EXPORT std::string unescape(const std::string& s);
 // unescape() changes '+' into a space, which is only valid in a query string: escape it elsewhere
 BEAUTY_EXPORT std::string escape_plus(const std::string& text);
 BEAUTY_EXPORT std::string make_uuid();
+// As in the Date header: "Sun, 06 Nov 1994 08:49:37 GMT"
+BEAUTY_EXPORT std::string http_date(std::chrono::system_clock::time_point time);
 
 // --------------------------------------------------------------------------
 BEAUTY_EXPORT void thread_set_name(const std::string& name);

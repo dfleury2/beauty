@@ -5,6 +5,7 @@ add_test_executable(
         test_body_limit.cpp
         test_connections.cpp
         test_head.cpp
+        test_http_conformity.cpp
         test_listen.cpp
         test_long_transaction.cpp
         test_max_connections.cpp

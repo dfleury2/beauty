@@ -2,6 +2,7 @@
 
 #include <beauty/router.hpp>
 #include <beauty/version.hpp>
+#include <beauty/url.hpp>
 #include <beauty/utils.hpp>
 #include <beauty/exception.hpp>
 #include <beauty/websocket_session.hpp>
@@ -144,6 +145,11 @@ public:
             return;
         }
 
+        if (is_malformed(ec)) {
+            fail(ec, "read header");
+            return refuse("Malformed request");
+        }
+
         if (ec) {
             return fail(ec, "read header");
         }
@@ -152,7 +158,17 @@ public:
             return;
         }
 
-        const auto& header = _request_parser->get();
+        // Exactly one Host header is required, unknown before HTTP/1.1
+        constexpr unsigned http_1_1 = 11;
+        auto& header = _request_parser->get();
+        if (header.version() >= http_1_1 && header.count(beast::http::field::host) != 1) {
+            return refuse("One Host header is required");
+        }
+
+        if (!remove_host_from_target(header)) {
+            return refuse("Invalid target");
+        }
+
         const std::string_view target{header.target().data(), header.target().size()};
         _body_timeout = _router.timeout(header.method(), target);
 
@@ -168,7 +184,6 @@ public:
             }
 
             // The client waits for this answer before sending its body, unknown before HTTP/1.1
-            constexpr unsigned http_1_1 = 11;
             if (header.version() >= http_1_1
                     && beast::iequals(header[beast::http::field::expect], "100-continue")) {
                 return do_write_continue();
@@ -243,6 +258,11 @@ public:
             return do_close();
         }
 
+        if (is_malformed(ec)) {
+            fail(ec, "read");
+            return refuse("Malformed request");
+        }
+
         if (ec) {
             return fail(ec, "read");
         }
@@ -268,6 +288,21 @@ public:
         }
     }
 
+    // Nothing else can be read from this connection: it is closed after the response
+    void refuse(const char* message)
+    {
+        if (!is_open()) {
+            return;
+        }
+
+        _request = _request_parser->release();
+        _body_timeout = _router.timeout();
+
+        const auto response = helper::bad_request(_request, message);
+        response->keep_alive(false);
+        do_write(response);
+    }
+
     // Always run after the end of the route, even if the response was completed before
     void on_response_done(const std::shared_ptr<response>& response)
     {
@@ -288,6 +323,11 @@ public:
             constexpr auto message = "Line break in a response header";
             std::cerr << _request.method_string() << ": " << message << "\n";
             return do_write(helper::server_error(_request, message));
+        }
+
+        // Required, unless the route has set its own one
+        if (response->count(beast::http::field::date) == 0) {
+            response->set(beast::http::field::date, http_date(std::chrono::system_clock::now()));
         }
 
         // These responses never have a body, nor its size. Beast throws an exception otherwise
@@ -507,6 +547,38 @@ private:
             return header.name_string().find_first_of(line_break) != std::string_view::npos
                 || header.value().find_first_of(line_break) != std::string_view::npos;
         });
+    }
+
+    // Refused by the parser, unless the client has closed the connection during its request
+    [[nodiscard]] static bool is_malformed(boost::system::error_code ec)
+    {
+        const auto& http_category = make_error_code(beast::http::error::partial_message).category();
+
+        return ec.category() == http_category
+            && ec != beast::http::error::partial_message
+            && ec != beast::http::error::body_limit;
+    }
+
+    // The target may be a full url, whose host replaces the Host header. False if it is invalid
+    [[nodiscard]] static bool
+    remove_host_from_target(beast::http::request<beast::http::string_body>& header)
+    {
+        const std::string target(header.target());
+        const bool is_url = target.find("://") < target.find('/');
+        if (!is_url) {
+            return true;
+        }
+
+        try {
+            const beauty::url url(target);
+            header.target(url.path() + url.query());
+            header.set(beast::http::field::host, url.host_header());
+        }
+        catch (const std::exception&) {
+            return false;
+        }
+
+        return true;
     }
 
     // The peer closed the TCP connection without ending the TLS session

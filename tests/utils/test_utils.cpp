@@ -4,6 +4,7 @@
 #include <beauty/utils.hpp>
 #include <beauty/url.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <set>
 #include <string>
@@ -252,4 +253,15 @@ TEST_CASE("Escape only '+'")
     CHECK_EQ(beauty::escape_plus(""), "");
     CHECK_EQ(beauty::escape_plus("a+b c%20d"), "a%2Bb c%20d");
     CHECK_EQ(beauty::unescape(beauty::escape_plus("a+b%2Bc%20d")), "a+b+c d");
+}
+
+// --------------------------------------------------------------------------
+// Example of the RFC 9110, 5.6.7
+// --------------------------------------------------------------------------
+TEST_CASE("Date of an HTTP header")
+{
+    using clock = std::chrono::system_clock;
+
+    CHECK_EQ(beauty::http_date(clock::from_time_t(784111777)), "Sun, 06 Nov 1994 08:49:37 GMT");
+    CHECK_EQ(beauty::http_date(clock::from_time_t(0)), "Thu, 01 Jan 1970 00:00:00 GMT");
 }

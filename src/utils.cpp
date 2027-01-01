@@ -7,9 +7,13 @@
 
 #include <boost/beast/http.hpp>
 
+#include <ctime>
+#include <iomanip>
 #include <iostream>
+#include <locale>
 #include <mutex>
 #include <random>
+#include <sstream>
 
 namespace http = boost::beast::http;
 
@@ -204,6 +208,26 @@ make_uuid()
         c = digit[dis(gen)];
     }
     return uuid;
+}
+
+// --------------------------------------------------------------------------
+std::string
+http_date(std::chrono::system_clock::time_point time)
+{
+    const std::time_t seconds = std::chrono::system_clock::to_time_t(time);
+    std::tm utc_time{};
+#if defined(_WIN32)
+    gmtime_s(&utc_time, &seconds);
+#else
+    gmtime_r(&seconds, &utc_time);
+#endif
+
+    // The days and the months are in English, whatever the locale of the program
+    std::ostringstream date;
+    date.imbue(std::locale::classic());
+    date << std::put_time(&utc_time, "%a, %d %b %Y %H:%M:%S GMT");
+
+    return date.str();
 }
 
 //---------------------------------------------------------------------------
