@@ -506,7 +506,9 @@ private:
         };
 
         if constexpr(SSL) {
+#if BEAUTY_ENABLE_OPENSSL
             return peek(_stream->next_layer()) != asio::error::would_block;
+#endif
         }
         else {
             return peek(_socket) != asio::error::would_block;

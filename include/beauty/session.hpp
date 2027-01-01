@@ -501,7 +501,7 @@ private:
     // Not checked by Beast
     [[nodiscard]] static bool has_line_break_in_headers(const response& sent_response)
     {
-        constexpr auto line_break = "\r\n";
+        static constexpr auto line_break = "\r\n";
 
         return std::any_of(sent_response.begin(), sent_response.end(), [](const auto& header) {
             return header.name_string().find_first_of(line_break) != std::string_view::npos
