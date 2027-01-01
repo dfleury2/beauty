@@ -10,7 +10,8 @@ option(BUILD_TESTING "Build tests" ON)
 
 find_package(Boost CONFIG COMPONENTS json REQUIRED)
 if (BEAUTY_ENABLE_OPENSSL)
-    find_package(OpenSSL CONFIG REQUIRED)
+    # Without CONFIG: the OpenSSL of the system often has no CMake configuration file
+    find_package(OpenSSL REQUIRED)
 endif()
 
 if(UNIX)
