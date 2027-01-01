@@ -52,6 +52,7 @@ server::listen(int port, const std::string& address)
     // a single IPv6 socket and let it listen for IPv4 connections too. However, there is
     // no way to query whether this behavior is enabled on runtime, so a IPv6-only sockets
     // are forced instead (see acceptor::acceptor())
+    std::vector<beauty::endpoint> endpoints;
     boost::asio::ip::tcp::resolver resolver{_app.ioc()};
     for (const auto& resolve_address : resolve_addresses) {
         // Resolving synchronously because errors should be propagated directly to
@@ -60,24 +61,30 @@ server::listen(int port, const std::string& address)
 
 #if BOOST_VERSION >= 108600
         for (auto&& resolve : resolved) {
-            _endpoints.push_back(resolve.endpoint());
+            endpoints.push_back(resolve.endpoint());
         }
 #else
         while (resolved != boost::asio::ip::tcp::resolver::iterator()) {
-            _endpoints.push_back(resolved->endpoint());
+            endpoints.push_back(resolved->endpoint());
             resolved++;
         }
 #endif
     }
 
-    if (_endpoints.empty()) {
+    if (endpoints.empty()) {
         throw std::runtime_error("No endpoints to '" + address + "' resolved");
     }
 
-    // Create and launch a listening ports
-    for (auto& endpoint : _endpoints) {
-        auto acceptor = std::make_shared<beauty::acceptor>(_app, endpoint, _router);
-        _acceptors.push_back(acceptor);
+    // Create the listening ports, the ones of a previous call are still open
+    std::vector<std::shared_ptr<beauty::acceptor>> acceptors;
+    for (auto& endpoint : endpoints) {
+        acceptors.push_back(std::make_shared<beauty::acceptor>(_app, endpoint, _router));
+    }
+    _endpoints.insert(_endpoints.end(), endpoints.begin(), endpoints.end());
+    _acceptors.insert(_acceptors.end(), acceptors.begin(), acceptors.end());
+
+    // Launch them once the endpoints are known: the routes may use them
+    for (const auto& acceptor : acceptors) {
         acceptor->run();
     }
 }

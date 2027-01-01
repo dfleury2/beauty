@@ -9,6 +9,14 @@ namespace beauty {
 namespace {
 // Leave time for connections to be closed, without looping on a persistent error
 constexpr auto accept_retry_delay = std::chrono::milliseconds(100);
+
+// On Windows, reuse_address would let several programs listen on the same port. Elsewhere, it
+// only allows to listen again just after the end of the previous server.
+#ifdef _WIN32
+using bind_option = asio::detail::socket_option::boolean<SOL_SOCKET, SO_EXCLUSIVEADDRUSE>;
+#else
+using bind_option = asio::socket_base::reuse_address;
+#endif
 }
 
 //---------------------------------------------------------------------------
@@ -32,10 +40,10 @@ acceptor::acceptor(
         return;
     }
 
-    // Allow address reuse
-    _acceptor.set_option(asio::socket_base::reuse_address(true), ec);
+    // Only one server on this port
+    _acceptor.set_option(bind_option(true), ec);
     if (ec) {
-        fail(ec, "set_option(reuse_address)");
+        fail(ec, "set_option(bind_option)");
         _app.stop();
         return;
     }
