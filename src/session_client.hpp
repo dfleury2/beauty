@@ -64,6 +64,13 @@ private:
             req_ctx->request.target(std::string(url.path()) + std::string(url.query()));
             req_ctx->request.set(beast::http::field::host, url.host_header());
             req_ctx->request.set(beast::http::field::user_agent, BEAUTY_PROJECT_VERSION);
+
+            // The one already set on the request is kept
+            const auto authorization = url.authorization_header();
+            if (!authorization.empty() && req_ctx->request.count(beast::http::field::authorization) == 0) {
+                req_ctx->request.set(beast::http::field::authorization, authorization);
+            }
+
             req_ctx->request.prepare_payload();
 
             // The size of the body may be announced, but it is never sent

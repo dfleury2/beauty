@@ -1,5 +1,6 @@
 #include <beauty/url.hpp>
 
+#include <beauty/base64.hpp>
 #include <beauty/utils.hpp>
 
 #include <algorithm>
@@ -33,9 +34,25 @@ namespace beauty
 // --------------------------------------------------------------------------
 url::url(std::string u) : _url(std::move(u))
 {
+    // A space or a line break would change the HTTP request: they must be escaped
+    const bool is_valid = std::none_of(_url.begin(), _url.end(), [](unsigned char character) {
+        return std::iscntrl(character) || character == ' ';
+    });
+    if (!is_valid) {
+        throw std::runtime_error("Invalid character in URL [" + _url + "]");
+    }
+
+    // The fragment is never sent to the server
+    _url.resize(std::min(_url.find('#'), _url.size()));
+
     //    0      1                 2 = host             3 = path
     // <scheme>://[[login][:password]@]<host>[:port][/path][?query]
     auto url_split = beauty::split(_url, '/');
+
+    // The query may directly follow the host
+    if (url_split.size() >= 3) {
+        url_split[2] = url_split[2].substr(0, url_split[2].find('?'));
+    }
 
     if (url_split.size() < 3 ||
             !url_split[1].empty() ||
@@ -146,6 +163,29 @@ url::host_header() const
     }
 
     return header;
+}
+
+// --------------------------------------------------------------------------
+std::string
+url::authorization_header() const
+{
+    if (_login.empty() && _password.empty()) {
+        return {};
+    }
+
+    // Unlike in a query string, '+' is not a space: escaped to be kept
+    std::string credentials;
+    for (const char character : login() + ":" + password()) {
+        if (character == '+') {
+            credentials += "%2B";
+        }
+        else {
+            credentials += character;
+        }
+    }
+    credentials = unescape(credentials);
+
+    return "Basic " + base64::encode(credentials);
 }
 
 // --------------------------------------------------------------------------

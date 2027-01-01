@@ -162,8 +162,10 @@ private:
                         beast::role_type::client));
 
         _websocket.set_option(beast::websocket::stream_base::decorator(
-            [](beast::websocket::response_type& res) {
-                res.set(beast::http::field::server, std::string(BEAUTY_PROJECT_VERSION) +" beauty websocket");
+            [authorization = _url.authorization_header()](beast::websocket::request_type& req) {
+                if (!authorization.empty()) {
+                    req.set(beast::http::field::authorization, authorization);
+                }
             }));
 
         // Update the host_ string. This will provide the value of the

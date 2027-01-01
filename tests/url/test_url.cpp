@@ -273,4 +273,23 @@ TEST_CASE("Query without path")
     CHECK_EQ(host, "localhost.com");
     CHECK_EQ(path, "/");
     CHECK_EQ(query, "?query=yes");
+
+    // The separators of the other parts are allowed in the query
+    CHECK_EQ(beauty::url("http://localhost.com?mail=me@host.com:80/path").host(), "localhost.com");
+    CHECK_EQ(beauty::url("http://localhost.com?mail=me@host.com:80/path").query(), "?mail=me@host.com:80/path");
+    CHECK_THROWS(beauty::url("http://?query=yes"));
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Authorization header")
+{
+    CHECK_EQ(beauty::url("http://localhost.com").authorization_header(), "");
+
+    // "login:password", "login:" and ":password" in base64
+    CHECK_EQ(beauty::url("http://login:password@localhost.com").authorization_header(), "Basic bG9naW46cGFzc3dvcmQ=");
+    CHECK_EQ(beauty::url("http://login@localhost.com").authorization_header(), "Basic bG9naW46");
+    CHECK_EQ(beauty::url("http://:password@localhost.com").authorization_header(), "Basic OnBhc3N3b3Jk");
+
+    // "login:p@ss+word": '+' is not a space there
+    CHECK_EQ(beauty::url("http://login:p%40ss+word@localhost.com").authorization_header(), "Basic bG9naW46cEBzcyt3b3Jk");
 }
