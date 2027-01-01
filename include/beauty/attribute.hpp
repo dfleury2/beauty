@@ -1,6 +1,11 @@
 #pragma once
 
+#include <beauty/exception.hpp>
+
+#include <cstddef>
+#include <stdexcept>
 #include <string>
+#include <type_traits>
 
 namespace beauty
 {
@@ -16,6 +21,7 @@ public:
     std::string as_string(const char* default_value = "") const noexcept
     { return as<std::string>(default_value); }
 
+    // The numbers throw http_error::client::bad_request if the whole value is not a valid one
     int as_integer(int default_value = 0) const
     { return as<int>(default_value); }
 
@@ -40,15 +46,35 @@ private:
         if constexpr (std::is_same_v<Type, bool>) {
             return (_value == "1" || _value == "true" || _value == "yes");
         }
-         else if constexpr (std::is_floating_point_v<Type>) {
-            return std::stod(_value);
-        }
-        else if constexpr (std::is_integral_v<Type>) {
-            return std::stoi(_value);
+        else if constexpr (std::is_arithmetic_v<Type>) {
+            return as_number<Type>();
         }
         else {
             return _value;
         }
+    }
+
+    template<typename Number>
+    Number as_number() const {
+        Number number{};
+        std::size_t parsed_size = 0;
+        try {
+            if constexpr (std::is_floating_point_v<Number>) {
+                number = std::stod(_value, &parsed_size);
+            }
+            else {
+                number = std::stoi(_value, &parsed_size);
+            }
+        }
+        catch (const std::logic_error&) {
+            parsed_size = 0; // Not a number, or out of range
+        }
+
+        if (parsed_size != _value.size()) {
+            throw http_error::client::bad_request("Invalid number in the request");
+        }
+
+        return number;
     }
 
 private:

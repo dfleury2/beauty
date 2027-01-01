@@ -14,11 +14,14 @@ void
 attributes::parse(std::string_view str, char sep)
 {
     for(auto&& a : split(str, sep)) {
-        // The value may also contain the separator
-        const auto separator = a.find('=');
-        if (separator != std::string_view::npos) {
-            insert(beauty::unescape(std::string(a.substr(0, separator))), std::string(a.substr(separator + 1)));
+        if (a.empty()) {
+            continue;
         }
+
+        // The value may also contain the separator, or be missing
+        const auto separator = a.find('=');
+        const auto value = separator != std::string_view::npos ? a.substr(separator + 1) : std::string_view();
+        insert(beauty::unescape(std::string(a.substr(0, separator))), std::string(value));
     }
 }
 

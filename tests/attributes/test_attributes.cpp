@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 
 #include <beauty/attributes.hpp>
+#include <beauty/exception.hpp>
 
 // --------------------------------------------------------------------------
 TEST_CASE("Empty value")
@@ -42,7 +43,7 @@ TEST_CASE("Target multiple split constructor")
 // --------------------------------------------------------------------------
 TEST_CASE("Value containing a separator")
 {
-    beauty::attributes attributes("token=YQ==&filter=a=b&empty=&without_value&last=1");
+    beauty::attributes attributes("token=YQ==&filter=a=b&empty=&last=1");
 
     CHECK_EQ(attributes["token"], "YQ==");
     CHECK_EQ(attributes["filter"], "a=b");
@@ -50,7 +51,6 @@ TEST_CASE("Value containing a separator")
 
     CHECK_NE(attributes.find("empty"), attributes.end());
     CHECK_EQ(attributes["empty"], "");
-    CHECK_EQ(attributes.find("without_value"), attributes.end());
 }
 
 // --------------------------------------------------------------------------
@@ -114,4 +114,41 @@ TEST_CASE("Escaped names")
 
     CHECK_EQ(attributes["first name"], "Ada");
     CHECK_EQ(attributes["last name"], "Lovelace");
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Name without value")
+{
+    beauty::attributes attributes("debug&&last=1");
+
+    CHECK_NE(attributes.find("debug"), attributes.end());
+    CHECK_EQ(attributes["debug"], "");
+    CHECK_EQ(attributes["last"], "1");
+
+    // Nothing between two separators
+    CHECK_EQ(attributes.find(""), attributes.end());
+}
+
+// --------------------------------------------------------------------------
+// The value comes from the client: this is its error, not the one of the server
+// --------------------------------------------------------------------------
+TEST_CASE("Invalid numbers")
+{
+    using beauty::http_error::client::bad_request;
+
+    for (const auto* value : {"abc", "12abc", "1.5x", "12 ", "-"}) {
+        INFO("Value ", value);
+        const beauty::attribute attribute(value);
+
+        CHECK_THROWS_AS((void)attribute.as_integer(), bad_request);
+        CHECK_THROWS_AS((void)attribute.as_double(), bad_request);
+    }
+
+    // Too big, or not an integer
+    CHECK_THROWS_AS((void)beauty::attribute("99999999999").as_integer(), bad_request);
+    CHECK_THROWS_AS((void)beauty::attribute("1.5").as_integer(), bad_request);
+    CHECK_THROWS_AS((void)beauty::attribute("1e999").as_double(), bad_request);
+
+    CHECK_EQ(beauty::attribute("-12").as_integer(), -12);
+    CHECK_EQ(beauty::attribute("-1.5e2").as_double(), -150.0);
 }

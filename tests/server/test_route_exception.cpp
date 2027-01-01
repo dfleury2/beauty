@@ -97,3 +97,13 @@ TEST_CASE_FIXTURE(RouteExceptionFixture, "An exception of an unknown type is an 
     CHECK_EQ(response.result(), beauty::http::status::internal_server_error);
     CHECK_NE(errors.find("GET /: "), std::string::npos);
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(RouteExceptionFixture, "An invalid number in the request is an error of the client")
+{
+    server.add_route("/users/:id").get([](const beauty::request& req, beauty::response& res) {
+        res.body() = std::to_string(req.a("id").as_integer());
+    });
+
+    CHECK_EQ(get("/users/abc").result(), beauty::http::status::bad_request);
+}
