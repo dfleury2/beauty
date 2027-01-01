@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 
 // --------------------------------------------------------------------------
 // The server closes the inactive connections: the next request needs a new one
@@ -22,11 +23,14 @@ check_requests_after_inactivity(beauty::application& server_app, beauty::applica
     constexpr auto server_timeout = std::chrono::milliseconds(200);
     constexpr auto inactivity = std::chrono::milliseconds(600);
     constexpr auto request_timeout = std::chrono::seconds(5);
-    constexpr int request_count = 3;
+    constexpr int request_count = 4;
 
     beauty::server server(server_app);
     server.timeout(server_timeout);
     server.add_route("/").get([](const beauty::request&, beauty::response& response) {
+        response.body() = "alive";
+    });
+    server.add_route("/").post([](const beauty::request&, beauty::response& response) {
         response.body() = "alive";
     });
     server.listen(0, "127.0.0.1");
@@ -35,10 +39,18 @@ check_requests_after_inactivity(beauty::application& server_app, beauty::applica
     beauty::client client(client_app);
     for (int request_index = 0; request_index < request_count; ++request_index) {
         std::promise<std::string> body;
-        client.get_before(request_timeout, url,
-            [&body](boost::system::error_code ec, beauty::response&& response) {
-                body.set_value(ec ? "error: " + ec.message() : response.body());
-            });
+        auto set_body = [&body](boost::system::error_code ec, beauty::response&& response) {
+            body.set_value(ec ? "error: " + ec.message() : response.body());
+        };
+
+        // A POST request is not sent twice, but it can use a new connection
+        const bool is_post = request_index % 2 == 1;
+        if (is_post) {
+            client.post_before(request_timeout, url, "body", std::move(set_body));
+        }
+        else {
+            client.get_before(request_timeout, url, std::move(set_body));
+        }
 
         INFO("Request ", request_index);
         CHECK_EQ(body.get_future().get(), "alive");

@@ -307,6 +307,12 @@ public:
             return;
         }
 
+       // The server may have closed the connection since the last response
+       if (_is_connection_reused && is_closed_by_server()) {
+           abort_connection();
+           return do_resolve();
+       }
+
        //std::cout << "session_client:" << __LINE__ << " :start a write" << std::endl;
        _pending_request = true;
 
@@ -336,6 +342,9 @@ public:
     {
         //std::cout << "session_client:" << __LINE__ << " : on_write" << std::endl;
         if (ec) {
+            if (can_send_again()) {
+                return do_resolve();
+            }
             return on_error(ec, "write");
         }
 
@@ -368,10 +377,8 @@ public:
         auto req_ctx = *_requests.begin();
 
         if (ec || req_ctx->too_late) {
-            // Only a reused connection: a server closing a new one would be retried forever
-            if (ec == beauty::http::error::end_of_stream && _is_connection_reused && !req_ctx->too_late) {
-                // This is the only way to get an error on connection close from server
-                // Like a keep alive which was closed
+            if (ec && can_send_again()) {
+                // The server closed the connection, like a keep alive one
                 //std::cout << "session_client:" << __LINE__ << " : on_read - end of stream detected, trying to reconnect" << std::endl;
 
                 // Try to reconnect
@@ -462,6 +469,47 @@ private:
     bool                    _is_connection_reused{false}; // Has already received a response
 
 private:
+    // Nothing is expected from the server between two requests: only the end of the connection
+    bool is_closed_by_server() {
+        const auto peek = [](auto& socket) {
+            boost::system::error_code ec;
+            char received = 0;
+            socket.non_blocking(true, ec);
+            socket.receive(asio::buffer(&received, sizeof(received)), asio::socket_base::message_peek, ec);
+
+            return ec;
+        };
+
+        if constexpr(SSL) {
+            return peek(_stream->next_layer()) != asio::error::would_block;
+        }
+        else {
+            return peek(_socket) != asio::error::would_block;
+        }
+    }
+
+    // The current request failed. Only on a reused connection, closed by the server without any
+    // response: a server closing a new one would be retried forever.
+    bool can_send_again() const {
+        const auto& req_ctx = *_requests.front();
+        if (!_is_connection_reused || req_ctx.too_late || req_ctx.response.got_some()) {
+            return false;
+        }
+
+        // The server may have handled the request: the other methods would be executed twice
+        switch (req_ctx.request.method()) {
+        case beast::http::verb::get:
+        case beast::http::verb::head:
+        case beast::http::verb::put:
+        case beast::http::verb::delete_:
+        case beast::http::verb::options:
+        case beast::http::verb::trace:
+            return true;
+        default:
+            return false;
+        }
+    }
+
     void close_connection() {
         // Gracefully close the socket
         boost::system::error_code ec;

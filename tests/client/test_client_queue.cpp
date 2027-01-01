@@ -312,6 +312,25 @@ TEST_CASE("Client does not send a POST request again")
 }
 
 // --------------------------------------------------------------------------
+TEST_CASE("Client sends a GET request again")
+{
+    scripted_server server({reaction::answer_only_once, reaction::answer});
+
+    beauty::application app;
+    beauty::client client(app);
+
+    for (const auto* path : {"/first", "/second"}) {
+        const auto body = std::make_shared<body_promise>();
+        client.get(make_url(server.port(), path), set_body(body));
+
+        INFO("Path ", path);
+        CHECK_EQ(wait(body), "alive");
+    }
+
+    app.stop();
+}
+
+// --------------------------------------------------------------------------
 // The interim responses (1xx) come before the final one, see RFC 9110, 15.2
 // --------------------------------------------------------------------------
 TEST_CASE("Client ignores the interim responses")
