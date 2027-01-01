@@ -239,6 +239,12 @@ public:
     void do_write(const std::shared_ptr<response>& response)
     {
         //std::cout << "session: do write" << std::endl;
+        // These responses never have a body, Beast throws an exception otherwise
+        const auto status = response->result();
+        if (status == beast::http::status::no_content || status == beast::http::status::not_modified
+                || beast::http::to_status_class(status) == beast::http::status_class::informational) {
+            response->body().clear();
+        }
         response->prepare_payload();
 
         // Only the header is sent for a HEAD request, with the size of the missing body
