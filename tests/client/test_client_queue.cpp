@@ -22,7 +22,7 @@ namespace asio = boost::asio;
 namespace {
 
 // What the scripted server does when it receives a request
-enum class reaction { answer, stay_silent, close, send_partial_response };
+enum class reaction { answer, answer_only_once, answer_with_early_hints, stay_silent, close, send_partial_response };
 
 // --------------------------------------------------------------------------
 // Server following a script: one reaction for each connection, the last one is
@@ -58,6 +58,7 @@ private:
         asio::ip::tcp::socket socket;
         reaction on_request;
         std::string buffer = std::string(1024, '\0');
+        bool is_answered = false;
     };
 
     void accept()
@@ -95,6 +96,18 @@ private:
         switch (client->on_request) {
         case reaction::answer:
             asio::write(client->socket, asio::buffer(header + "alive"), ignored);
+            break;
+        case reaction::answer_only_once:
+            if (client->is_answered) {
+                client->socket.shutdown(asio::ip::tcp::socket::shutdown_both, ignored);
+                return;
+            }
+            asio::write(client->socket, asio::buffer(header + "alive"), ignored);
+            client->is_answered = true;
+            break;
+        case reaction::answer_with_early_hints:
+            asio::write(client->socket,
+                asio::buffer("HTTP/1.1 103 Early Hints\r\n\r\n" + header + "alive"), ignored);
             break;
         case reaction::stay_silent:
             break;
@@ -268,4 +281,54 @@ TEST_CASE("Client requests go on after a timeout")
     // A request reported as failed must not be sent later
     server.stop();
     CHECK_EQ(server.received().find("/expired"), std::string::npos);
+}
+
+// --------------------------------------------------------------------------
+// The server may have handled the request before closing the connection: only the
+// idempotent ones can be sent again, see RFC 9110, 9.2.2
+// --------------------------------------------------------------------------
+TEST_CASE("Client does not send a POST request again")
+{
+    scripted_server server({reaction::answer_only_once, reaction::answer});
+
+    beauty::application app;
+    beauty::client client(app);
+
+    const auto first_body = std::make_shared<body_promise>();
+    client.get(make_url(server.port()), set_body(first_body));
+    REQUIRE_EQ(wait(first_body), "alive");
+
+    const auto post_body = std::make_shared<body_promise>();
+    client.post(make_url(server.port(), "/pay"), set_body(post_body));
+    CHECK(is_error(wait(post_body)));
+
+    app.stop();
+    server.stop();
+
+    const auto& received = server.received();
+    const auto first_post = received.find("POST /pay");
+    REQUIRE_NE(first_post, std::string::npos);
+    CHECK_EQ(received.find("POST /pay", first_post + 1), std::string::npos);
+}
+
+// --------------------------------------------------------------------------
+// The interim responses (1xx) come before the final one, see RFC 9110, 15.2
+// --------------------------------------------------------------------------
+TEST_CASE("Client ignores the interim responses")
+{
+    constexpr int request_count = 2;
+    scripted_server server({reaction::answer_with_early_hints});
+
+    beauty::application app;
+    beauty::client client(app);
+
+    for (int request_index = 0; request_index < request_count; ++request_index) {
+        const auto body = std::make_shared<body_promise>();
+        client.get(make_url(server.port()), set_body(body));
+
+        INFO("Request ", request_index);
+        CHECK_EQ(wait(body), "alive");
+    }
+
+    app.stop();
 }

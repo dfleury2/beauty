@@ -3,6 +3,9 @@
 
 #include <beauty/url.hpp>
 
+#include <exception>
+#include <string>
+
 // --------------------------------------------------------------------------
 TEST_CASE("Http or https")
 {
@@ -217,4 +220,57 @@ TEST_CASE("Url scheme is not case-sensitive")
     CHECK_EQ(url.host_header(), "Host");
     CHECK_EQ(url.path(), "/Path");
     CHECK_EQ(url.query(), "?Query");
+}
+
+// --------------------------------------------------------------------------
+// Otherwise, a URL coming from a user could add headers to the HTTP request
+// --------------------------------------------------------------------------
+TEST_CASE("Line breaks are refused")
+{
+    CHECK_THROWS(beauty::url("http://localhost.com/path\r\nX-Header: 1"));
+    CHECK_THROWS(beauty::url("http://localhost.com/path?query=\r\nX-Header: 1"));
+    CHECK_THROWS(beauty::url("http://localhost.com\r\nX-Header: 1/path"));
+}
+
+// --------------------------------------------------------------------------
+// A space ends the target of an HTTP request: it must be refused, or escaped
+// --------------------------------------------------------------------------
+TEST_CASE("No space in the path")
+{
+    std::string path;
+    try {
+        path = beauty::url("http://localhost.com/long path").path();
+    }
+    catch (const std::exception&) {
+        // Refused
+    }
+
+    CHECK_EQ(path.find(' '), std::string::npos);
+}
+
+// --------------------------------------------------------------------------
+// The fragment is only for the client, it is never sent to the server
+// --------------------------------------------------------------------------
+TEST_CASE("The fragment is not in the path nor in the query")
+{
+    CHECK_EQ(beauty::url("http://localhost.com/path#part").path(), "/path");
+    CHECK_EQ(beauty::url("http://localhost.com/path?query=yes#part").query(), "?query=yes");
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Query without path")
+{
+    std::string host;
+    std::string path;
+    std::string query;
+    CHECK_NOTHROW([&] {
+        const beauty::url url("http://localhost.com:8085?query=yes");
+        host = url.host();
+        path = url.path();
+        query = url.query();
+    }());
+
+    CHECK_EQ(host, "localhost.com");
+    CHECK_EQ(path, "/");
+    CHECK_EQ(query, "?query=yes");
 }

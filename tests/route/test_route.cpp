@@ -200,3 +200,33 @@ TEST_CASE("Path limits")
         CHECK_FALSE(route.match(req));
     }
 }
+
+// --------------------------------------------------------------------------
+// '+' is only a space in the query string
+// --------------------------------------------------------------------------
+TEST_CASE("'+' in the path and in the query string")
+{
+    beauty::route route("/files/:name");
+
+    beauty::request req;
+    req.target("/files/a+b%2Bc?search=d+e%2Bf");
+
+    REQUIRE(route.match(req));
+    CHECK_EQ(req.a("name").as_string(), "a+b+c");
+    CHECK_EQ(req.a("search").as_string(), "d e+f");
+}
+
+// --------------------------------------------------------------------------
+// Only the first '?' is a separator, see RFC 3986, 3.4
+// --------------------------------------------------------------------------
+TEST_CASE("'?' in the query string")
+{
+    beauty::route route("/login");
+
+    beauty::request req;
+    req.target("/login?next=/search?text=a&lang=fr");
+
+    REQUIRE(route.match(req));
+    CHECK_EQ(req.a("next").as_string(), "/search?text=a");
+    CHECK_EQ(req.a("lang").as_string(), "fr");
+}

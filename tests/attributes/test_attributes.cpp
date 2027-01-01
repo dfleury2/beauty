@@ -106,3 +106,12 @@ TEST_CASE("As boolean")
     CHECK_FALSE(attributes["not_set"].as_boolean());
     CHECK(attributes["still_not_set"].as_boolean(true));
 }
+
+// --------------------------------------------------------------------------
+TEST_CASE("Escaped names")
+{
+    beauty::attributes attributes("first%20name=Ada&last+name=Lovelace");
+
+    CHECK_EQ(attributes["first name"], "Ada");
+    CHECK_EQ(attributes["last name"], "Lovelace");
+}

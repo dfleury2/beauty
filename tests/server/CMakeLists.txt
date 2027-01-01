@@ -5,11 +5,13 @@ add_test_executable(
         test_body_limit.cpp
         test_connections.cpp
         test_head.cpp
+        test_listen.cpp
         test_long_transaction.cpp
         test_max_connections.cpp
         test_method_not_allowed.cpp
         test_postponed_response.cpp
         test_reset_client.cpp
+        test_response_format.cpp
         test_route_exception.cpp
         test_server.cpp
         test_server_lifetime.cpp
@@ -34,3 +36,12 @@ target_compile_definitions(tst_server PRIVATE
 if(WIN32)
     target_link_libraries(tst_server PRIVATE winmm)
 endif()
+
+# Separated from the other tests: it may crash
+add_test_executable(
+    TEST_NAME server_stop
+    SOURCES
+        test_server_stop.cpp
+    LIBRARIES
+        beauty::beauty
+)
