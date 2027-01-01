@@ -7,6 +7,8 @@
 #include <chrono>
 #include <thread>
 
+#include "wait_until.hpp"
+
 using namespace std::chrono_literals;
 
 // --------------------------------------------------------------------------
@@ -50,8 +52,10 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous disconnected")
                 CHECK_EQ(response.body(), "GET VERB");
                 called = true;
         });
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    CHECK(called.load());
+    CHECK(beauty::test::wait_until([&] { return called.load(); }));
+
+    // Let the connection end, or become idle
+    std::this_thread::sleep_for(100ms);
 
     called = false;
     client.get(
@@ -62,8 +66,7 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous disconnected")
                 called = true;
 
             });
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    CHECK(called.load());
+    CHECK(beauty::test::wait_until([&] { return called.load(); }));
 }
 
 // --------------------------------------------------------------------------
@@ -82,8 +85,10 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous rearm")
                 called = true;
             });
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    CHECK(called.load());
+    CHECK(beauty::test::wait_until([&] { return called.load(); }));
+
+    // Let the connection end, or become idle
+    std::this_thread::sleep_for(100ms);
 
     called = false;
     client.get(url,
@@ -93,8 +98,7 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous rearm")
                 called = true;
             });
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    CHECK(called.load());
+    CHECK(beauty::test::wait_until([&] { return called.load(); }));
 }
 
 // --------------------------------------------------------------------------
@@ -120,6 +124,5 @@ TEST_CASE_FIXTURE(ClientDisconnectedFixture, "Get asynchronous no rearm")
                    ++called;
                });
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    CHECK_EQ(called.load(), 2);
+    CHECK(beauty::test::wait_until([&] { return called >= 2; }));
 }

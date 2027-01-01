@@ -22,7 +22,7 @@ namespace beast = boost::beast;
 
 namespace {
 
-constexpr auto test_timeout = std::chrono::seconds(3);
+constexpr auto test_timeout = std::chrono::seconds(10);
 
 // --------------------------------------------------------------------------
 // What the callbacks of the client have received

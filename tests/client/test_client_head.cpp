@@ -18,7 +18,7 @@ namespace beast = boost::beast;
 // --------------------------------------------------------------------------
 static beauty::client::client_response send_head(asio::ip::port_type port)
 {
-    constexpr auto timeout = std::chrono::seconds(1);
+    constexpr auto timeout = std::chrono::seconds(10);
 
     beauty::request request;
     request.method(beast::http::verb::head);

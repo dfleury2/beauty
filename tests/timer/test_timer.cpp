@@ -175,7 +175,7 @@ TEST_CASE("Stopped timers")
 
     // Stop the repeat, and let a running callback end
     t1->stop();
-    std::this_thread::sleep_for(50ms);
+    std::this_thread::sleep_for(200ms);
     const int first_stop_count = call_count;
 
     // Wait another 2 theoretical repeat
@@ -202,7 +202,7 @@ TEST_CASE("Stopped timers")
     // Double stop, and let a running callback end
     t1->stop();
     t1->stop();
-    std::this_thread::sleep_for(50ms);
+    std::this_thread::sleep_for(200ms);
     const int second_stop_count = call_count;
 
     std::this_thread::sleep_for(100ms);
@@ -301,6 +301,8 @@ TEST_CASE("A repeated timer can be stopped by its own callback")
     weak_timer = timer;
     timer->start();
 
+    CHECK(beauty::test::wait_until([&] { return call_count >= 1; }));
+
     // Wait for several theoretical repeats
     std::this_thread::sleep_for(100ms);
 
@@ -321,18 +323,17 @@ TEST_CASE("Repeated timers can be stopped while other threads run them")
     for (std::size_t index = 0; index < timer_count; ++index) {
         timers.push_back(beauty::repeat(1ms, [&call_count] { ++call_count; }));
     }
-    std::this_thread::sleep_for(50ms);
+    CHECK(beauty::test::wait_until([&] { return call_count > timer_count; }));
 
     for (const auto& timer : timers) {
         timer->stop();
     }
 
     // Let the running callbacks end, no other one must follow
-    std::this_thread::sleep_for(50ms);
+    std::this_thread::sleep_for(200ms);
     const std::size_t stopped_call_count = call_count;
     std::this_thread::sleep_for(50ms);
 
-    CHECK_GT(stopped_call_count, 0);
     CHECK_EQ(call_count.load(), stopped_call_count);
     beauty::stop();
 }
@@ -349,7 +350,8 @@ TEST_CASE("A repeated timer does not survive a stop of the application during it
             first_call.set_value();
 
             // Still running when the application is stopped
-            std::this_thread::sleep_for(200ms);
+            (void)beauty::test::wait_until([] { return beauty::application::Instance().is_stopped(); });
+            std::this_thread::sleep_for(50ms);
         }
     });
     REQUIRE_EQ(first_call.get_future().wait_for(5s), std::future_status::ready);
@@ -399,10 +401,9 @@ TEST_CASE("Repeated timers of an explicit application are stopped with it")
     SUBCASE("Using a duration") { beauty::repeat(app, 5ms, on_timer); }
     SUBCASE("Using seconds") { beauty::repeat(app, 0.005, on_timer); }
 
-    std::this_thread::sleep_for(100ms);
+    CHECK(beauty::test::wait_until([&] { return call_count >= 2; }));
     app.stop();
     const int stopped_call_count = call_count;
-    CHECK_GT(stopped_call_count, 1);
     CHECK(app.timers.empty());
 
     app.start();

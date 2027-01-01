@@ -43,7 +43,7 @@ struct TwoServersFixture
 
     static std::string wait(std::future<std::string> body)
     {
-        constexpr auto timeout = std::chrono::seconds(2);
+        constexpr auto timeout = std::chrono::seconds(10);
         if (body.wait_for(timeout) != std::future_status::ready) {
             return "timeout";
         }

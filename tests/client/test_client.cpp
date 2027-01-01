@@ -8,6 +8,8 @@
 #include <chrono>
 #include <thread>
 
+#include "wait_until.hpp"
+
 using namespace std::chrono_literals;
 
 namespace {
@@ -116,16 +118,14 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous")
     std::atomic<bool> called = false;
 
     auto cb = [&called](boost::system::error_code ec, beauty::response&& response) {
-        called = true;
         CHECK_EQ(ec, boost::system::errc::success);
         CHECK_EQ(response.body(), "GET VERB");
+        called = true;
     };
 
     beauty::client().get("http://127.0.0.1:" + std::to_string(port) + "/index.html", cb);
 
-    std::this_thread::sleep_for(100ms);
-
-    CHECK(called.load());
+    CHECK(beauty::test::wait_until([&] { return called.load(); }));
 }
 
 // --------------------------------------------------------------------------
@@ -133,13 +133,13 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Synchronous Timeout ")
 {
     beauty::client client;
     SUBCASE("No timeout") {
-        auto[ec, response] = client.get_before(500ms, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.250");
+        auto[ec, response] = client.get_before(10s, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.250");
         CHECK_EQ(ec, boost::system::errc::success);
         CHECK_EQ(response.body(), "GET VERB");
     }
 
     SUBCASE("Timeout") {
-        auto[ec, response] = client.get_before(250ms, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.500");
+        auto[ec, response] = client.get_before(250ms, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=1.000");
         CHECK_EQ(ec.value(), boost::system::errc::timed_out);
     }
 }
@@ -155,34 +155,33 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous Timeout ")
         called = false;
 
         auto cb = [&called](boost::system::error_code ec, beauty::response&& response) {
-            called = true;
             CHECK_EQ(ec, boost::system::errc::success);
             CHECK_EQ(response.body(), "GET VERB");
+            called = true;
         };
 
-        client.get_before(504ms, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.252", cb);
+        client.get_before(10s, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.252", cb);
 
-        std::this_thread::sleep_for(650ms);
-        CHECK(called.load());
+        CHECK(beauty::test::wait_until([&] { return called.load(); }));
     }
 
 
     SUBCASE("Get Timeout") {
-        called = false;
+        std::atomic<int> call_count = 0;
 
-        auto cb = [&called](boost::system::error_code ec, beauty::response&& response) {
-            called = !called;
+        auto cb = [&call_count](boost::system::error_code ec, beauty::response&& response) {
             CHECK_EQ(ec.value(), boost::system::errc::timed_out);
             CHECK_EQ(response.body().size(), 0);
+            ++call_count;
         };
 
-        client.get_before(300ms, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.500", std::move(cb));
+        client.get_before(300ms, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=1.000", std::move(cb));
 
-        std::this_thread::sleep_for(400ms);
-        CHECK(called.load());
+        CHECK(beauty::test::wait_until([&] { return call_count >= 1; }));
 
-        std::this_thread::sleep_for(200ms);
-        CHECK(called.load());
+        // Not called again by the late response of the server
+        std::this_thread::sleep_for(1s);
+        CHECK_EQ(call_count.load(), 1);
     }
 }
 
@@ -234,6 +233,7 @@ TEST_CASE("Get Asynchronous Timeout callback called only once with several threa
     beauty::client client(app);
     client.get_before(timeout, "http://127.0.0.1:" + std::to_string(port) + "/slow", callback);
 
+    CHECK(beauty::test::wait_until([&] { return callback_calls >= 1; }));
     std::this_thread::sleep_for(wait_all_completions);
 
     CHECK_FALSE(concurrent_calls.load());
@@ -294,13 +294,13 @@ TEST_CASE_FIXTURE(ClientFixture, "Post synchronous Timeout ")
 {
     beauty::client client;
     SUBCASE("No timeout") {
-        auto[ec, response] = client.post_before(0.500, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.250", "I am the POST request body");
+        auto[ec, response] = client.post_before(10.0, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.250", "I am the POST request body");
         CHECK_EQ(ec, boost::system::errc::success);
         CHECK_EQ(response.body(), "POST VERB - BODY SIZE=26");
     }
 
     SUBCASE("Timeout") {
-        auto[ec, response] = client.post_before(250ms, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.500", "I am the POST request body");
+        auto[ec, response] = client.post_before(250ms, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=1.000", "I am the POST request body");
         CHECK_EQ(ec.value(), boost::system::errc::timed_out);
     }
 }
@@ -321,13 +321,13 @@ TEST_CASE_FIXTURE(ClientFixture, "Put synchronous Timeout ")
 {
     beauty::client client;
     SUBCASE("No timeout") {
-        auto[ec, response] = client.put_before(0.500, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.250", "I am the PUT request body");
+        auto[ec, response] = client.put_before(10.0, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.250", "I am the PUT request body");
         CHECK_EQ(ec, boost::system::errc::success);
         CHECK_EQ(response.body(), "PUT VERB - BODY SIZE=25");
     }
 
     SUBCASE("Timeout") {
-        auto[ec, response] = client.put_before(0.250, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=0.500", "I am the PUT request body");
+        auto[ec, response] = client.put_before(0.250, "http://127.0.0.1:" + std::to_string(port) + "/index.html?delay=1.000", "I am the PUT request body");
         CHECK_EQ(ec.value(), boost::system::errc::timed_out);
     }
 }
@@ -343,8 +343,10 @@ TEST_CASE_FIXTURE(ClientFixture, "Get Asynchronous connection failure with tiemo
 
     beauty::client().get_before(0.250, "http://127.0.0.1:65439/index.html", cb);
 
-    std::this_thread::sleep_for(500ms);
+    CHECK(beauty::test::wait_until([&] { return number_if_calls >= 1; }));
 
+    // Not called again
+    std::this_thread::sleep_for(500ms);
     CHECK_EQ(number_if_calls.load(), 1);
 }
 

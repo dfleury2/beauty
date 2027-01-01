@@ -20,8 +20,8 @@ static void
 check_requests_after_inactivity(beauty::application& server_app, beauty::application& client_app,
     const std::string& scheme)
 {
-    constexpr auto server_timeout = std::chrono::milliseconds(200);
-    constexpr auto inactivity = std::chrono::milliseconds(600);
+    constexpr auto server_timeout = std::chrono::milliseconds(500);
+    constexpr auto inactivity = std::chrono::milliseconds(1100);
     constexpr auto request_timeout = std::chrono::seconds(5);
     constexpr int request_count = 4;
 

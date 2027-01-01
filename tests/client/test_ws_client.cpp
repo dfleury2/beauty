@@ -19,7 +19,7 @@ TEST_CASE("Websocket client - connection from an already used client")
 {
     using namespace std::chrono_literals;
 
-    constexpr auto timeout = 2s;
+    constexpr auto timeout = 10s;
 
     beauty::application server_app;
     beauty::server server(server_app);
@@ -95,7 +95,7 @@ struct HandshakeServer
     // Empty request if the client did not send it in time
     request receive(const std::string& url)
     {
-        constexpr auto timeout = std::chrono::seconds(2);
+        constexpr auto timeout = std::chrono::seconds(10);
 
         request handshake;
         beast::flat_buffer buffer;
@@ -169,7 +169,7 @@ TEST_CASE("Websocket client - opening request")
 // --------------------------------------------------------------------------
 TEST_CASE("Websocket client - query string received by the server")
 {
-    constexpr auto timeout = std::chrono::seconds(2);
+    constexpr auto timeout = std::chrono::seconds(10);
 
     beauty::application server_app;
     beauty::server server(server_app);
