@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 // --------------------------------------------------------------------------
 // The same client can be used for HTTP requests and for WebSocket connections
@@ -202,6 +203,38 @@ TEST_CASE("Websocket client - query string received by the server")
 
     // The server session uses the routes: wait for its end before destroying the server
     CHECK(disconnected.get_future().wait_for(timeout) == std::future_status::ready);
+}
+
+// --------------------------------------------------------------------------
+// As when the TCP connection fails: on_disconnect only follows on_connect
+// --------------------------------------------------------------------------
+TEST_CASE("Websocket client - connection refused by the server")
+{
+    constexpr auto timeout = std::chrono::seconds(10);
+
+    // No WebSocket route
+    beauty::application server_app;
+    beauty::server server(server_app);
+    server.listen(0, "127.0.0.1");
+
+    std::vector<std::string> events; // Used by the client thread until the end of its application
+    std::promise<void> refused;
+    beauty::ws_handler handler;
+    handler.on_connect = [&](const beauty::ws_context&) { events.push_back("connect"); };
+    handler.on_disconnect = [&](const beauty::ws_context&) { events.push_back("disconnect"); };
+    handler.on_error = [&](boost::system::error_code, const char* what) {
+        events.push_back(what);
+        refused.set_value();
+    };
+
+    beauty::application client_app;
+    beauty::client client(client_app);
+    client.ws("ws://127.0.0.1:" + std::to_string(server.port()) + "/ws", std::move(handler));
+    REQUIRE(refused.get_future().wait_for(timeout) == std::future_status::ready);
+    client_app.stop();
+
+    CHECK_EQ(events.size(), 1);
+    CHECK_EQ(events.front(), "handshake");
 }
 
 // --------------------------------------------------------------------------

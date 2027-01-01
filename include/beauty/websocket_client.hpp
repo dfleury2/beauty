@@ -181,7 +181,6 @@ private:
         if (ec) {
             return fail(ec, "endpoint");
         }
-        _ws_context.uuid = make_uuid();
         _ws_context.target = _url.path() + _url.query();
         _ws_context.route_path = _url.path();
         //_ws_context.attributes = _url.query();
@@ -216,6 +215,7 @@ private:
         }
 
         _status = status::connected;
+        _ws_context.uuid = make_uuid(); // From now on, on_disconnect is called at the end
         call_user([this] { _ws_handler.on_connect(_ws_context); });
 
         // The messages sent during the connection
