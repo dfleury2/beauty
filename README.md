@@ -9,7 +9,7 @@ Beauty is a layer above <a href="https://github.com/boostorg/beast">Boost.Beast<
 
 ## Features
 - Http or Http/s server or client side
-- Websocket (no TLS yet) for server and client (still experimental)
+- Websocket, with or without TLS (`wss://` or `ws://`), for server and client (still experimental)
 - Synchronous or Asynchronous API
 - Timeout support
 - Postponed response from server support
@@ -298,8 +298,9 @@ So, if you find it useful, you can [support me on Ko-fi](https://ko-fi.com/simpl
 
 ## Build
 
-Beauty depends Boost.Beast and OpenSsl. You can rely on Conan 2.x to get the package or
-only the FindPackage from CMake.
+Beauty depends on Boost.Beast, and on OpenSSL for `https://` and `wss://`. You can rely on Conan 2.x
+to get the package or only the FindPackage from CMake. OpenSSL is enabled by default with Conan, but
+not without it.
 
 ### Linux
 
@@ -326,7 +327,14 @@ Hope your the dependencies are found on your Linux. The unit tests are built by 
 [doctest](https://github.com/doctest/doctest) (`doctest-dev` on Debian and Ubuntu), add
 `-DBUILD_TESTING=OFF` if you do not have it.
 
-If you want to disable openssl:
+Without Conan, OpenSSL (`libssl-dev` on Debian and Ubuntu) must be enabled explicitly:
+
+```shell
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBEAUTY_ENABLE_OPENSSL=ON
+cmake --build build
+```
+
+If you want to disable openssl with Conan:
 ```shell
 conan install . -o "&:openssl=False" -pr:h default -pr:b default -b missing
 ```
@@ -357,21 +365,21 @@ cd build/examples/
 
 For those who want just a simple Makefile without bothering with dependency management,
 in the `docs` directory, there is an example of a simple one-shot Makefile to create a
-library archive to be used in another project. This Makefile must used (and moved) at the
-project root.
-
-There are a Makefile provided in the `docs` directory:
+library archive to be used in another project. It must be used from this directory, and does not
+enable OpenSSL:
 
 ```shell
-cd docs && make -j10 VERBOSE=1
+cd docs && make -j10
 ```
+
+The library is `docs/libeauty.a`. A program using it needs the `include` and `docs` directories in
+its include path, and must also be linked with Boost.JSON (`-leauty -lboost_json -lpthread`).
 
 
 ### Windows
 
-You must have a valid profile for VS Build. At this time conan center provide only pre-built packages
-for VS2019 (compiler.version = 16) and x86_64 mode (arch=x86_64). Boost and OpenSSL can be compiled
-automatically for VS2022.
+You must have a valid Conan profile for your version of Visual Studio, here `vs2026`. With
+`-b missing`, Conan compiles Boost and OpenSSL when it has no pre-built package for this profile.
 
 ```shell
 git clone https://github.com/dfleury2/beauty.git
