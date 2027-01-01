@@ -28,7 +28,8 @@ public:
     timer(beauty::application& app, const beauty::duration& d, Callback&& cb, bool repeat = false) :
         _app(app),
         _timer(_app.ioc()),
-        _duration(d)
+        _duration(d),
+        _repeat(repeat)
     {
         if constexpr(std::is_same_v<decltype(cb()), bool>) {
             _cb = std::forward<Callback>(cb);
@@ -48,6 +49,7 @@ private:
     void register_timer();
     void unregister_timer();
     void rearm(); // With _mutex locked
+    void rearm_after_callback();
 
 private:
     beauty::application&    _app;
@@ -56,6 +58,7 @@ private:
     bool                    _stopped = false;
     std::size_t             _reset_count = 0; // Of the application, when started
     duration                _duration;
+    bool                    _repeat; // Used when the callback ends with an exception
     timer_cb                _cb;
 };
 

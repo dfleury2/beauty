@@ -12,6 +12,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -243,6 +244,23 @@ TEST_CASE("Client requests go on after a broken response")
     client.get(make_url(server.port()), set_body(body));
 
     CHECK(is_error(wait(broken_body)));
+    CHECK_EQ(wait(body), "alive");
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Client requests go on after an exception in a callback")
+{
+    scripted_server server({reaction::answer});
+    beauty::application client_app;
+    beauty::client client(client_app);
+
+    // The second request is already waiting when the callback of the first one is called
+    const auto body = std::make_shared<body_promise>();
+    client.get(make_url(server.port()), [](boost::system::error_code, beauty::response&&) {
+        throw std::runtime_error("client callback error");
+    });
+    client.get(make_url(server.port()), set_body(body));
+
     CHECK_EQ(wait(body), "alive");
 }
 

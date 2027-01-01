@@ -429,7 +429,13 @@ public:
         if (!req_ctx->too_late.exchange(true)) {
             if (req_ctx->cb) {
                 _response = req_ctx->response->release();
-                req_ctx->cb(ec, std::move(_response));
+                try {
+                    req_ctx->cb(ec, std::move(_response));
+                }
+                catch (...) {
+                    start_next_request(connection_closed);
+                    throw;
+                }
                 req_ctx->cb = nullptr;
             }
             else {
@@ -437,6 +443,12 @@ public:
             }
         }
 
+        start_next_request(connection_closed);
+    }
+
+    void
+    start_next_request(bool connection_closed)
+    {
         // Do not reuse a connection closed by the server: the next request reconnects
         if (connection_closed) {
             close_connection();

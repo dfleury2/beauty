@@ -3,6 +3,16 @@
 
 #include <beauty/signal.hpp>
 
+#include <atomic>
+#include <stdexcept>
+
+#ifdef __linux__
+#include <csignal>
+#include <unistd.h>
+#endif
+
+#include "wait_until.hpp"
+
 // --------------------------------------------------------------------------
 TEST_CASE("One signal")
 {
@@ -99,6 +109,31 @@ TEST_CASE("One signal on two signal set")
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         CHECK_FALSE(sigusr1_has_been_called);
         CHECK_FALSE(sigusr2_has_been_called);
+    }
+
+    beauty::stop();
+#endif
+}
+
+// --------------------------------------------------------------------------
+// Otherwise the next signal has its default action: the end of the program
+// --------------------------------------------------------------------------
+TEST_CASE("Signal still handled after an exception in its callback")
+{
+#ifdef __linux__
+    constexpr int signal_count = 2;
+
+    beauty::start();
+
+    std::atomic<int> call_count = 0;
+    beauty::signal(SIGUSR1, [&](int) {
+        ++call_count;
+        throw std::runtime_error("signal error");
+    });
+
+    for (int expected_count = 1; expected_count <= signal_count; ++expected_count) {
+        ::kill(getpid(), SIGUSR1);
+        CHECK(beauty::test::wait_until([&] { return call_count == expected_count; }));
     }
 
     beauty::stop();

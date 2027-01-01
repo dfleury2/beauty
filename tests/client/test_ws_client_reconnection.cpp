@@ -2,6 +2,7 @@
 
 #include <beauty/application.hpp>
 #include <beauty/client.hpp>
+#include <beauty/server.hpp>
 
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
@@ -10,6 +11,7 @@
 #include <condition_variable>
 #include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -364,6 +366,64 @@ TEST_CASE_FIXTURE(WsReconnectionFixture, "Websocket client is disconnected by an
     // Another connection can be opened
     client.ws_connect();
     server.accept();
+}
+
+// --------------------------------------------------------------------------
+// Default settings of the connections, with a shorter delay than the default one
+// --------------------------------------------------------------------------
+struct WsIdleFixture
+{
+    void connect(const std::string& url, std::chrono::milliseconds idle_timeout)
+    {
+        const auto client = std::make_shared<beauty::websocket_client>(
+            app.ioc(), beauty::url(url), events.make_handler());
+
+        auto timeouts = client->timeouts();
+        CHECK(timeouts.idle_timeout != beast::websocket::stream_base::none());
+        timeouts.idle_timeout = idle_timeout;
+        client->timeouts(timeouts);
+
+        app.start();
+        client->run();
+    }
+
+    client_events events; // Used by the callbacks until the end of the application
+    beauty::application app;
+};
+
+// --------------------------------------------------------------------------
+// As when the network is cut: nothing is received, not even the end of the connection
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WsIdleFixture, "Websocket client is disconnected from a silent server")
+{
+    constexpr auto idle_timeout = std::chrono::milliseconds(200);
+
+    step_server server;
+    connect(server.url(), idle_timeout);
+    server.accept();
+    REQUIRE(events.wait_connected(1));
+
+    CHECK(events.wait_disconnected());
+    CHECK_EQ(events.error_count(), 1);
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE_FIXTURE(WsIdleFixture, "Websocket client stays connected when the server has nothing to send")
+{
+    // The server has one second to answer a ping
+    constexpr auto idle_timeout = std::chrono::seconds(2);
+    constexpr auto idle_duration = std::chrono::seconds(3);
+
+    beauty::application server_app;
+    beauty::server server(server_app);
+    server.add_route("/").ws({});
+    server.listen(0, "127.0.0.1");
+
+    connect("ws://127.0.0.1:" + std::to_string(server.port()) + "/", idle_timeout);
+    REQUIRE(events.wait_connected(1));
+    std::this_thread::sleep_for(idle_duration);
+
+    CHECK_EQ(events.error_count(), 0);
 }
 
 // --------------------------------------------------------------------------

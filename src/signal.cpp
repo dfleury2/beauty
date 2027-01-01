@@ -33,7 +33,13 @@ signal_set::run()
 
     _signals.async_wait([me = shared_from_this()](const boost::system::error_code& ec, int s) {
         if (!ec) {
-            me->_cb(s);
+            try {
+                me->_cb(s);
+            }
+            catch (...) {
+                me->run();
+                throw;
+            }
 
             // Keep the signal active
             me->run();

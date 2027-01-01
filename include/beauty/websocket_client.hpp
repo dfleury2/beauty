@@ -84,6 +84,11 @@ public:
                 [me = this->shared_from_this()] { me->do_close(); });
     }
 
+    // Before run(): the connection is closed when the server is silent for too long
+    using timeout_settings = beast::websocket::stream_base::timeout;
+    [[nodiscard]] const timeout_settings& timeouts() const { return _timeouts; }
+    void timeouts(const timeout_settings& settings) { _timeouts = settings; }
+
     [[nodiscard]] const beauty::url& target_url() const { return _url; }
     [[nodiscard]] const ws_handler& handler() const { return _ws_handler; }
 
@@ -182,9 +187,7 @@ private:
         //_ws_context.attributes = _url.query();
         //std::cout << "websocket_client: " << _ws_context.uuid << " - on connect" << std::endl;
 
-        _websocket.set_option(
-                beast::websocket::stream_base::timeout::suggested(
-                        beast::role_type::client));
+        _websocket.set_option(_timeouts);
 
         _websocket.set_option(beast::websocket::stream_base::decorator(
             [authorization = _url.authorization_header()](beast::websocket::request_type& req) {
@@ -387,6 +390,8 @@ private:
     url _url;
     ws_handler _ws_handler;
     ws_context _ws_context;
+    // The client settings of Beast have no pings: a cut network would never be detected
+    timeout_settings _timeouts{timeout_settings::suggested(beast::role_type::server)};
 
     struct message {
         std::string buffer;

@@ -91,24 +91,42 @@ timer::rearm()
             // Before the callback, which may start the timer again
             me->unregister_timer();
 
-            if (me->_cb()) {
-                // Maybe stopped in the meantime, by the callback or by another thread
-                const std::lock_guard lock(me->_mutex);
-                if (me->_stopped) {
-                    return;
+            bool is_repeated = false;
+            try {
+                is_repeated = me->_cb();
+            }
+            catch (...) {
+                if (me->_repeat) {
+                    me->rearm_after_callback();
                 }
+                throw;
+            }
 
-                // Registered first: an application stopped from now on will find this timer
-                me->register_timer();
-                if (me->_reset_count == me->_app.timers_reset_count) {
-                    me->rearm();
-                } else {
-                    // Stopped during the callback
-                    me->unregister_timer();
-                }
+            if (is_repeated) {
+                me->rearm_after_callback();
             }
         }
     });
+}
+
+// --------------------------------------------------------------------------
+void
+timer::rearm_after_callback()
+{
+    // Maybe stopped in the meantime, by the callback or by another thread
+    const std::lock_guard lock(_mutex);
+    if (_stopped) {
+        return;
+    }
+
+    // Registered first: an application stopped from now on will find this timer
+    register_timer();
+    if (_reset_count == _app.timers_reset_count) {
+        rearm();
+    } else {
+        // Stopped during the callback
+        unregister_timer();
+    }
 }
 
 }

@@ -8,6 +8,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -409,4 +410,40 @@ TEST_CASE("Repeated timers of an explicit application are stopped with it")
     app.start();
     std::this_thread::sleep_for(50ms);
     CHECK_EQ(call_count.load(), stopped_call_count);
+}
+
+// --------------------------------------------------------------------------
+TEST_CASE("Exception in the callback of a timer")
+{
+    beauty::application app;
+    std::atomic<int> call_count = 0;
+    const auto on_timer = [&] {
+        ++call_count;
+        throw std::runtime_error("timer error");
+    };
+
+    SUBCASE("A repeated timer goes on") {
+        beauty::repeat(app, 5ms, on_timer);
+        CHECK(beauty::test::wait_until([&] { return call_count >= 3; }));
+    }
+
+    SUBCASE("A repeated timer choosing when to stop goes on") {
+        beauty::repeat(app, 5ms, [&]() -> bool {
+            on_timer();
+            return true;
+        });
+        CHECK(beauty::test::wait_until([&] { return call_count >= 3; }));
+    }
+
+    SUBCASE("A single timer is not repeated") {
+        beauty::after(app, 5ms, on_timer);
+        CHECK(beauty::test::wait_until([&] { return call_count >= 1; }));
+
+        // Wait for several theoretical repeats
+        std::this_thread::sleep_for(50ms);
+        CHECK_EQ(call_count.load(), 1);
+    }
+
+    // The callbacks are over once the application is stopped
+    app.stop();
 }
