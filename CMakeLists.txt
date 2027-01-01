@@ -28,6 +28,11 @@ else()
     set(BEAUTY_WARNINGS -Wall -Wextra -Wno-unused-parameter)
 endif()
 
+# In C++17, MSVC wrongly requires to capture the local constants used in a lambda (C3493)
+if(MSVC)
+    add_compile_options(/Zc:lambda)
+endif()
+
 # Beauty
 add_subdirectory(src)
 

@@ -103,7 +103,7 @@ TEST_CASE("WebSocket messages sent from several threads")
     constexpr auto timeout = std::chrono::seconds(10);
     constexpr int worker_count = 4;
     constexpr int sender_count = 4;
-    constexpr int messages_per_sender = 500;
+    static constexpr int messages_per_sender = 500;
     constexpr std::size_t message_count = sender_count * messages_per_sender;
 
     std::promise<std::weak_ptr<beauty::websocket_session>> session_connected;

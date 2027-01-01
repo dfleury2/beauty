@@ -211,7 +211,7 @@ TEST_CASE("Start called from several threads")
 
     constexpr int round_count = 500;
     constexpr int caller_count = 8;
-    constexpr int worker_count = 1;
+    static constexpr int worker_count = 1;
     constexpr int handler_count = 2;
     constexpr auto handler_duration = std::chrono::milliseconds(1);
 
@@ -266,7 +266,7 @@ TEST_CASE("Start called from several threads")
 TEST_CASE("Start and stop called from several threads")
 {
     constexpr int caller_count = 4;
-    constexpr int call_count = 25;
+    static constexpr int call_count = 25;
 
     beauty::application app;
     std::vector<std::thread> callers;

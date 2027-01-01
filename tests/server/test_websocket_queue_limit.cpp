@@ -96,7 +96,7 @@ TEST_CASE_FIXTURE(WebsocketBurstFixture, "WebSocket client receives the whole bu
 // --------------------------------------------------------------------------
 TEST_CASE("WebSocket message bigger than the queue limit")
 {
-    constexpr std::size_t big_message_size = 4 * 1024 * 1024;
+    static constexpr std::size_t big_message_size = 4 * 1024 * 1024;
 
     beauty::application app;
     beauty::server server(app);
