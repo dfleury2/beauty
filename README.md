@@ -226,6 +226,20 @@ main(int argc, char* argv[])
 
 ```
 
+A web page of any site can open a WebSocket on your server, even on a local one. Use `on_accept` to
+check the request (`Origin`, `Authorization`, `Cookie`...) and refuse the connection with an
+exception. By default, all the connections are accepted.
+
+```cpp
+beauty::ws_handler handler;
+handler.on_accept = [](const beauty::request& req) {
+    if (req[beast::http::field::origin] != "https://www.example.com") {
+        throw beauty::http_error::client::forbidden("Origin refused");
+    }
+};
+server.add_route("/chat/:room").ws(std::move(handler));
+```
+
 
 - Websocket client
 

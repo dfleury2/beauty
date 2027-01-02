@@ -41,6 +41,9 @@ public:
     }
 
     // Websocket
+    void accept(const beauty::request& req) const {
+        _ws_handler.on_accept(req);
+    }
     void connect(const ws_context& ctx) const {
         _ws_handler.on_connect(ctx);
     }

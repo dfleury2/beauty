@@ -481,6 +481,8 @@ private:
                 // Match will update parameters request from the URL
                 try {
                     if (_is_websocket) {
+                        route.accept(_request); // The user may refuse the connection
+
                         // Create a websocket session, and transferring ownership.
                         // It has its own timeouts.
                         _socket.expires_never();
