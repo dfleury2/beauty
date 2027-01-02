@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <future>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -412,34 +414,43 @@ TEST_CASE("Stop waits for the handler of a thread calling run")
 }
 
 // --------------------------------------------------------------------------
-// Handlers which try to run at the same time, each one on its own thread
+// Maximum number of handlers running at the same time, each one on its own thread. One more than
+// expected is posted: it must wait for the end of another one.
 // --------------------------------------------------------------------------
 static int
-count_running_together(beauty::application& app, int handler_count)
+count_running_together(beauty::application& app, int expected_count)
 {
-    using clock = std::chrono::steady_clock;
+    constexpr auto max_wait = std::chrono::seconds(5); // The threads may be slow to start
+    constexpr auto extra_wait = std::chrono::milliseconds(200);
 
-    constexpr auto max_wait = std::chrono::milliseconds(200);
+    const int handler_count = expected_count + 1;
 
-    std::atomic_int running_count = 0;
-    std::atomic_int max_running_count = 0;
-    std::atomic_int remaining_count = handler_count;
+    std::mutex mutex;
+    std::condition_variable changed;
+    int running_count = 0;
+    int max_running_count = 0;
+    int remaining_count = handler_count;
     for (int handler = 0; handler < handler_count; ++handler) {
         app.post([&] {
+            std::unique_lock lock(mutex);
             ++running_count;
-            const auto deadline = clock::now() + max_wait;
-            while (max_running_count < handler_count && clock::now() < deadline) {
-                max_running_count = std::max(max_running_count.load(), running_count.load());
-                std::this_thread::yield();
-            }
+            max_running_count = std::max(max_running_count, running_count);
+            changed.notify_all();
+
+            // Keep this thread until all the expected ones are there, then a little more for
+            // the one which must not be
+            changed.wait_for(lock, max_wait, [&] { return max_running_count >= expected_count; });
+            changed.wait_for(lock, extra_wait, [&] { return max_running_count > expected_count; });
+
             --running_count;
             --remaining_count;
+            changed.notify_all();
         });
     }
 
-    const auto deadline = clock::now() + std::chrono::seconds(5);
-    while (remaining_count != 0 && clock::now() < deadline) {
-        std::this_thread::yield();
+    {
+        std::unique_lock lock(mutex);
+        changed.wait_for(lock, max_wait * handler_count, [&] { return remaining_count == 0; });
     }
     app.stop(); // No more handler using the local variables
 
@@ -479,7 +490,7 @@ TEST_CASE("Application started again by a handler")
     REQUIRE_EQ(is_started_again.wait_for(timeout), std::future_status::ready);
     CHECK(app.is_started());
 
-    CHECK_EQ(count_running_together(app, worker_count + 1), worker_count);
+    CHECK_EQ(count_running_together(app, worker_count), worker_count);
 }
 
 // --------------------------------------------------------------------------
@@ -595,6 +606,6 @@ TEST_CASE("Run called while the handler which stopped the application is running
         std::this_thread::yield();
     }
 
-    CHECK_EQ(count_running_together(app, thread_count + 1), thread_count);
+    CHECK_EQ(count_running_together(app, thread_count), thread_count);
     CHECK_EQ(run_ended.wait_for(timeout), std::future_status::ready);
 }
