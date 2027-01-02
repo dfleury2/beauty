@@ -26,7 +26,12 @@ struct slow_dns
     static constexpr auto host = "slow-dns.test";
     static constexpr auto max_duration = std::chrono::seconds(5);
 
-    slow_dns() { is_answering = false; }
+    slow_dns()
+    {
+        // The resolution of the previous test may not be ended
+        const std::lock_guard lock(mutex);
+        is_answering = false;
+    }
     ~slow_dns() { answer(); }
 
     static void answer()
